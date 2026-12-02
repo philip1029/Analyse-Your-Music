@@ -21,7 +21,6 @@ from app.analysis.keys import name_key
 WORDS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "fun_words.txt"
 DEFAULT_WORDS = ["night", "love", "rain", "dream", "blue", "sun", "moon", "star", "heart", "summer", "home", "time", "black", "light",
                  "밤", "새벽", "사랑", "이별", "눈물", "바다", "하늘", "여름", "겨울", "꿈"]
-WEEKDAYS = "월화수목금토일"
 
 MIN_WORD_TRACKS = 5          # 제목 단어 후보: 그 단어가 들어간 곡 수
 MIN_TOP_WORD_TRACKS = 8      # 가장 흔한 제목 단어
@@ -29,7 +28,6 @@ MIN_LONG_TITLE = 30          # 가장 긴 제목 글자 수
 MAX_SHORT_TITLE = 2          # 가장 짧은 제목 글자 수
 MIN_SAME_TITLE_ARTISTS = 3
 MIN_SELF_TITLED = 3
-MIN_REISSUE_ALBUMS = 10
 MIN_REPEAT_IN_DAY = 8
 MIN_ARTIST_RUN = 15
 RUN_GAP = 3600               # 이 시간(초) 안에 이어진 재생만 "연달아"로 본다
@@ -40,12 +38,10 @@ MIN_STREAK_DAYS = 14
 MIN_DISTINCT_FOR_ONE_PLAY = 50
 MIN_COMEBACK_DAYS = 365
 MIN_NIGHT_PLAYS = 30
-MIN_PLAYS_FOR_SLOT = 200
 MIN_FIRST_OF_DAY = 10
 MIN_PAST_MIDNIGHT_DAYS = 10
 MIN_DAYS_FOR_WEEKEND = 28
 MIN_WEEKEND_DIFF_PCT = 10
-MIN_BIGGEST_DAY = 50
 MIN_NEW_ARTISTS = 3
 MIN_FAST_FALL = 15
 STOP_TOKENS = {
@@ -54,7 +50,6 @@ STOP_TOKENS = {
 }
 GENERIC_TITLES = {"intro", "outro", "interlude", "untitled", "prelude", "overture", "reprise", "theme", "instrumental", "skit"}
 _TOKEN = re.compile(r"[a-z']{3,}|[가-힣]{2,}|[ぁ-んァ-ヶ一-龥]{2,}")
-_REISSUE = re.compile(r"remaster|remix|deluxe|anniversary|expanded|reissue|\bmix(?:es)?\b", re.IGNORECASE)
 
 
 def load_words(path=WORDS_PATH) -> list[str]:
@@ -221,13 +216,6 @@ def _self_titled(c: _Ctx):
     return [_fact("self_titled", "🪞", f"앨범 제목이 아티스트 이름과 같은 ‘셀프 타이틀’ 앨범을 {len(s)}개 들었어요 (예: {names}).")]
 
 
-def _reissues(c: _Ctx):
-    n = int(c.albums["album"].str.contains(_REISSUE, regex=True).sum())
-    if n < MIN_REISSUE_ALBUMS:
-        return []
-    return [_fact("reissue", "💿", f"리마스터·에디션 표기가 붙은 앨범을 {n:,}개 들었어요.")]
-
-
 # --------------------------------------------------------------------------- 반복과 몰입
 
 def _repeat_in_day(c: _Ctx):
@@ -314,14 +302,6 @@ def _night_owl(c: _Ctx):
     return [_fact("night_owl", "🌙", f"새벽 3~5시에 들은 곡이 {len(n):,}개예요.{extra}")]
 
 
-def _favorite_slot(c: _Ctx):
-    if len(c.d) < MIN_PLAYS_FOR_SLOT:
-        return []
-    per = c.d.groupby(["wd", "hour"]).size()
-    wd, hour = per.idxmax()
-    return [_fact("favorite_slot", "⏰", f"가장 많이 음악을 듣는 시간은 {WEEKDAYS[wd]}요일 {hour}시 무렵이에요 ({int(per.max()):,}회).")]
-
-
 def _first_of_day(c: _Ctx):
     first = c.d.drop_duplicates("day")
     first = first[first["artist"] != ""]["artist"].value_counts()
@@ -353,17 +333,6 @@ def _weekend(c: _Ctx):
     if abs(pct) < MIN_WEEKEND_DIFF_PCT:
         return []
     return [_fact("weekend", "🛋️", f"주말에는 평일보다 하루 평균 {abs(pct)}% 더 {'들어요' if pct > 0 else '적게 들어요'} (주말 {we:.0f}곡 vs 평일 {wk:.0f}곡).")]
-
-
-def _biggest_day(c: _Ctx):
-    per = c.d.groupby("day").size()
-    n = int(per.max())
-    if n < MIN_BIGGEST_DAY:
-        return []
-    day = per.idxmax()
-    top = c.d[(c.d["day"] == day) & (c.d["artist"] != "")]["artist"].value_counts()
-    extra = f" 그날의 주인공은 {top.index[0]} ({int(top.iloc[0])}곡)이에요." if len(top) else ""
-    return [_fact("biggest_day", "🏔️", f"하루에 가장 많이 들은 날은 {ko_date(day)}, 무려 {n:,}곡이에요.{extra}")]
 
 
 # --------------------------------------------------------------------------- 발견
@@ -405,9 +374,9 @@ def _fast_fall(c: _Ctx):
 
 GENERATORS = [
     _first_ever, _first_this_year, _on_this_day, _milestones,
-    _title_words, _top_title_word, _title_length, _same_title, _self_titled, _reissues,
+    _title_words, _top_title_word, _title_length, _same_title, _self_titled,
     _repeat_in_day, _artist_run, _album_binge, _streak, _one_play, _comeback,
-    _night_owl, _favorite_slot, _first_of_day, _past_midnight, _weekend, _biggest_day,
+    _night_owl, _first_of_day, _past_midnight, _weekend,
     _new_artists, _fast_fall,
 ]
 

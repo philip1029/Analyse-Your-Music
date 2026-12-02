@@ -1,6 +1,6 @@
 """시간대 설정 도입 전후로 서울 기준 결과가 하나도 바뀌지 않는지 보는 회귀 안전망 (handoff 작업 3).
 tests/tz_harness.py 가 합성 청취 기록으로 API·분석 함수 100여 개를 불러 결과 해시를 모은다. 고정값 tests/golden/tz_seoul.json 은
-시간대 설정을 넣기 *전* 코드(서울 고정)에서 뽑은 것이다. 하니스는 PYTHONHASHSEED=0 인 별도 프로세스로 돈다
+시간대 설정을 넣기 *전* 코드(서울 고정)에서 뽑은 것이다 (단 "facts" 한 줄은 2026-12-03 Did you know 3종 제거 때 의도적으로 다시 뽑았고, 나머지 114개는 그대로다). 하니스는 PYTHONHASHSEED=0 인 별도 프로세스로 돈다
 (AI 프롬프트의 동점 순서가 해시 시드에 따라 달라지기 때문). 실행:
     python3 -m unittest discover -s tests -v
 """

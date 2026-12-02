@@ -141,13 +141,10 @@ class TitleFactsTest(unittest.TestCase):
         self.assertIn("‘Eureka’ 라는 제목의 곡을 3명", out[0]["text"])
         self.assertEqual(ff._same_title(ctx(rows[:2])), [])
 
-    def test_self_titled_and_reissue(self):
+    def test_self_titled(self):
         rows = [("2025-01-01 10:00:00", n, n, "T") for n in ("Weezer", "Slint", "Yes")] + [("2025-01-01 11:00:00", "X", "Other", "T")]
         self.assertIn("셀프 타이틀’ 앨범을 3개", ff._self_titled(ctx(rows))[0]["text"])
         self.assertEqual(ff._self_titled(ctx(rows[:2])), [])
-        reissues = [("2025-01-01 10:00:00", f"A{i}", f"Album {i} (2011 Remaster)", "T") for i in range(ff.MIN_REISSUE_ALBUMS)]
-        self.assertIn("리마스터·에디션 표기가 붙은 앨범을 10개", ff._reissues(ctx(reissues))[0]["text"])
-        self.assertEqual(ff._reissues(ctx(reissues[:-1])), [])
 
 
 class ImmersionFactsTest(unittest.TestCase):
@@ -205,13 +202,6 @@ class TimeFactsTest(unittest.TestCase):
         self.assertIn("단골은 Owl (30회)예요", out[0]["text"])
         self.assertEqual(ff._night_owl(ctx(rows[: ff.MIN_NIGHT_PLAYS - 1])), [])
 
-    def test_favorite_slot(self):
-        # 2025-01-06 은 월요일: 20시에 몰아 듣기
-        rows = day_rows("2025-01-06", ff.MIN_PLAYS_FOR_SLOT, track="t{i}", start_hour=20, step_min=0)
-        out = ff._favorite_slot(ctx(rows))
-        self.assertIn("월요일 20시 무렵", out[0]["text"])
-        self.assertEqual(ff._favorite_slot(ctx(rows[:50])), [])
-
     def test_first_of_day(self):
         rows = []
         for d in range(ff.MIN_FIRST_OF_DAY):
@@ -239,12 +229,6 @@ class TimeFactsTest(unittest.TestCase):
         weekday_heavy = [r for w in range(4) for r in day_rows((date(2025, 1, 6) + timedelta(days=7 * w)).isoformat(), 10, track=f"m{w}-{{i}}")] + day_rows("2025-01-04", 1, track="sat") + day_rows("2025-02-02", 1, track="sun")
         self.assertIn("적게 들어요", ff._weekend(ctx(weekday_heavy))[0]["text"])
         self.assertEqual(ff._weekend(ctx(rows[:10])), [])                                # 28일 미만
-
-    def test_biggest_day(self):
-        rows = day_rows("2025-01-01", ff.MIN_BIGGEST_DAY, artist="Star", track="s{i}", step_min=1) + day_rows("2025-01-02", 5)
-        out = ff._biggest_day(ctx(rows))
-        self.assertIn("2025년 1월 1일, 무려 50곡이에요. 그날의 주인공은 Star (50곡)이에요", out[0]["text"])
-        self.assertEqual(ff._biggest_day(ctx(day_rows("2025-01-01", 10))), [])
 
 
 class DiscoveryFactsTest(unittest.TestCase):

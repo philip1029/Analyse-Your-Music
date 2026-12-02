@@ -71,7 +71,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
-from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
+from app import apple_inputs, pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app import timeutil  # noqa: E402  (날짜를 가르는 시간대: .env 의 TIMEZONE)
 
 MAX_LOOP_GAP_SECONDS = ps.get("max_loop_gap_seconds")            # 이보다 긴 간격은 "반복 재생"으로 보지 않음 (기본 3600)
@@ -213,6 +213,7 @@ def load_apple_activity(apple_csv_path, needed_tracks):
     log_end_uts = None
     if not apple_csv_path or not os.path.exists(apple_csv_path):
         return apple_counts, apple_durations, log_end_uts
+    apple_inputs.require_columns(apple_csv_path, apple_inputs.PLAY_ACTIVITY_REQUIRED)     # 열이 없으면 조용히 0건이 되지 않게 멈춘다
 
     with open(apple_csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)

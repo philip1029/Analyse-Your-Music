@@ -8,6 +8,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
+from app import apple_inputs
+
 PRIVACY = "privacy.apple.com → ‘데이터 사본 요청’ → ‘Apple Music 활동’ 내보내기 안에 들어 있어요"
 MUSIC_APP = "음악 앱(맥) → 파일 → 라이브러리 → "
 
@@ -36,16 +38,16 @@ FILE_INFO = [
     {
         "key": "library_xml",
         "label": "보관함 XML (선택)",
-        "names": ["전체.xml"],
+        "names": apple_inputs.LIBRARY_XML_NAMES,
         "purpose": "곡 길이·아티스트 보강",
-        "source": MUSIC_APP + "‘라이브러리 내보내기…’ 로 만들고, 파일 이름을 ‘전체.xml’ 로 저장하세요",
+        "source": apple_inputs.LIBRARY_XML_HELP,
     },
     {
         "key": "playlist_xml",
         "label": "플레이리스트 XML (선택)",
-        "names": ["플레이리스트.xml"],
+        "names": apple_inputs.PLAYLIST_XML_NAMES,
         "purpose": "Apple 세션 재구성 스크립트(build_apple_sessions.py)에서 아티스트 보강",
-        "source": MUSIC_APP + "‘플레이리스트 내보내기…’ 로 만들고, 파일 이름을 ‘플레이리스트.xml’ 로 저장하세요",
+        "source": MUSIC_APP + "‘플레이리스트 내보내기…’ 로 만들고, 파일 이름을 ‘플레이리스트.xml’ 로 저장하세요 (영어면 Playlists.xml 도 돼요)",
     },
     {
         "key": "container_details",
@@ -64,10 +66,31 @@ def checklist(folder: str | None) -> dict:
     ok = bool(base and base.is_dir())
     files = []
     for info in FILE_INFO:
-        found = next((n for n in info["names"] if ok and (base / n).exists()), None)
+        if info["key"] == "library_xml":                        # 이름이 달라도 보관함 목록이 든 .xml 을 찾는다
+            hit = apple_inputs.find_library_xml(base) if ok else None
+            found = hit.name if hit else None
+        elif info["key"] == "playlist_xml":
+            hit = apple_inputs.find_playlist_xml(base) if ok else None
+            found = hit.name if hit else None
+        else:
+            found = next((n for n in info["names"] if ok and (base / n).exists()), None)
         size = (base / found).stat().st_size if found else None
-        files.append({**{k: info[k] for k in ("key", "label", "names", "purpose", "source")}, "found": found, "size": size})
+        files.append({**{k: info[k] for k in ("key", "label", "names", "purpose", "source")}, "found": found, "size": size,
+                      "problem": _problem(info["key"], base, found, ok)})
     return {"folder": str(base) if ok else "", "files": files}
+
+
+def _problem(key: str, base, found, ok: bool) -> str | None:
+    """있는데 쓸 수 없거나(필수 열 없음), 찾지 못한 이유를 사람 말로. 문제 없으면 None."""
+    if not ok:
+        return None
+    if key == "library_xml" and not found:
+        return "보관함 XML 을 찾지 못했어요. 폴더 안의 .xml 중 보관함 목록(Tracks)이 든 파일도 찾아 봤어요. " + apple_inputs.LIBRARY_XML_HELP + " (없어도 앱은 동작하고 곡 길이·로컬 재생 보강만 빠져요)"
+    if key == "play_activity" and found:
+        missing = apple_inputs.missing_columns(base / found, apple_inputs.PLAY_ACTIVITY_REQUIRED)
+        if missing:
+            return "필요한 열이 없어요: " + ", ".join(missing) + ". ‘Apple Music 활동’ 내보내기의 재생 로그가 맞는지 확인해 주세요."
+    return None
 
 
 def _find_in(src: Path, names: list[str]) -> Path | None:

@@ -72,7 +72,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
-from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
+from app import apple_inputs, pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 
 POS_TOL_MS = ps.get("apple_session_pos_tol_ms")           # 위치 연속성 허용 오차 (ms) (기본 3000)
 TIME_GAP_TOL_SEC = ps.get("apple_session_time_gap_sec")   # 세션으로 묶을 최대 시간 간격 (초) (기본 1800)
@@ -169,6 +169,7 @@ def load_play_end_segments(apple_activity_path):
     """PLAY_END 행만 (곡명, 앨범명) 별로 모아서 반환한다."""
     groups = defaultdict(list)
     stats = {'total_play_end': 0, 'skipped_no_track': 0, 'skipped_no_ts': 0, 'skipped_no_play_ms': 0}
+    apple_inputs.require_columns(apple_activity_path, apple_inputs.SESSION_REQUIRED)       # KeyError 대신 어떤 열이 없는지 알려 준다
 
     with open(apple_activity_path, 'r', encoding='utf-8', errors='replace', newline='') as fin:
         reader = csv.reader(fin)

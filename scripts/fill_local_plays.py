@@ -21,7 +21,7 @@ data/local_plays_log.csv 에 행마다 남긴다. 되돌리려면 `python3 scrip
 
 사용법
 ------
-    python3 scripts/fill_local_plays.py                         # data/apple/전체.xml 로 dry-run
+    python3 scripts/fill_local_plays.py                         # Apple 폴더의 보관함 XML(이름이 달라도 찾음)로 dry-run
     python3 scripts/fill_local_plays.py --exact-only            # 추정 없이 마지막 재생 1회씩만
     python3 scripts/fill_local_plays.py --apply
 """
@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 
-from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
+from app import apple_inputs, pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.analysis.keys import name_key  # noqa: E402
 from app import timeutil  # noqa: E402
 
@@ -111,18 +111,20 @@ def _kst(u):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="로컬 파일 재생을 보관함(전체.xml)으로 채우기 (기본 dry-run)", formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description="로컬 파일 재생을 보관함 XML 로 채우기 (기본 dry-run)", formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=str(pp.DEFAULT_DATA_DIR))
-    ap.add_argument("--xml", default=None, help="라이브러리 내보내기 전체.xml (기본: <data-dir>/apple/전체.xml)")
+    ap.add_argument("--xml", default=None, help="음악 앱의 라이브러리 내보내기 .xml (기본: Apple 폴더 안에서 이름이 달라도 찾는다)")
+    ap.add_argument("--apple-dir", default=None, help="Apple 폴더 (기본: .env 의 APPLE_ACTIVITY_DIR, 없으면 <data-dir>/apple)")
     ap.add_argument("--since", default=None, help="YYYY-MM-DD (설정한 시간대). 기본: CSV 의 첫 기록")
     ap.add_argument("--exact-only", action="store_true", help="추정 없이 마지막 재생 1회씩만")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir)
-    xml_path = Path(args.xml) if args.xml else data_dir / "apple" / "전체.xml"
-    if not xml_path.exists():
-        raise SystemExit(f"{xml_path} 가 없습니다 (음악 앱: 파일 → 라이브러리 → 라이브러리 내보내기).")
+    apple_dir = Path(args.apple_dir or pp.setting("APPLE_ACTIVITY_DIR") or data_dir / "apple")
+    xml_path = Path(args.xml) if args.xml else apple_inputs.find_library_xml(apple_dir)
+    if not xml_path or not xml_path.exists():
+        raise SystemExit(f"{apple_dir} 에서 보관함 XML 을 찾지 못했습니다. " + apple_inputs.LIBRARY_XML_HELP)
     csv_path = pp.find_data_csv(str(data_dir))
     if not csv_path:
         raise SystemExit("data 폴더에 *_scrobbles.csv 가 없습니다.")

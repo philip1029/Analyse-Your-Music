@@ -47,7 +47,7 @@ from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
-from app import timeutil  # noqa: E402
+from app import apple_inputs, timeutil  # noqa: E402
 
 BEFORE, AFTER = 600, 900          # 같은 곡/앨범이 이미 기록돼 있는지 보는 창 (시작 시각 기준 초)
 OVERLAP_LEAD, OVERLAP_TAIL = 20, 10
@@ -202,8 +202,8 @@ def main():
     lookup = bas.load_artist_lookup(
         apple_dir / "Apple Music - Container Details.csv",
         apple_dir / "Apple Music Library Tracks.json.zip",
-        apple_dir / "플레이리스트.xml",
-        apple_dir / "전체.xml",
+        apple_inputs.find_playlist_xml(apple_dir),
+        apple_inputs.find_library_xml(apple_dir),                       # 이름이 달라도(Library.xml 등) 찾는다
     )
     groups, _stats = bas.load_play_end_segments(str(apple_dir / "Apple Music Play Activity.csv"))
     sessions = build_sessions_all(groups)

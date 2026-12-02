@@ -82,7 +82,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
-from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
+from app import apple_inputs, pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.data_file import find_scrobble_csv  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from sources import is_baseline  # noqa: E402
@@ -347,7 +347,8 @@ def load_log(apple_dir, library_xml, need_tracks):
     if not csv_path.exists():
         raise SystemExit(f"애플 재생 로그가 없습니다: {csv_path}")
     counts, durs, log_end = det.load_apple_activity(str(csv_path), need_tracks)
-    xml = library_xml or (str(Path(apple_dir) / "전체.xml") if (Path(apple_dir) / "전체.xml").exists() else None)
+    found_xml = apple_inputs.find_library_xml(apple_dir)              # 이름이 달라도(Library.xml 등) 보관함 XML 을 찾는다
+    xml = library_xml or (str(found_xml) if found_xml else None)
     return {"counts": counts, "durations": durs, "end_uts": log_end}, det.load_library_durations(xml)
 
 

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values, set_key, unset_key
 
-from app import timeutil
+from app import apple_inputs, timeutil
 
 ENV_PATH = Path(__file__).resolve().parent.parent.parent / ".env"
 
@@ -12,12 +12,14 @@ APPLE_FILES = {
     "play_activity": ["Apple Music Play Activity.csv"],                                    # 가짜/중복 스크로블 판정
     "library_tracks": ["Apple Music Library Tracks.json.zip", "Apple Music Library Tracks.json"],   # 보관함 곡 목록: 정확한 곡 길이
     "daily_tracks": ["Apple Music - Play History Daily Tracks.csv"],                      # 빈 아티스트 채우기
-    "library_xml": ["전체.xml"],                                                            # 음악 앱에서 내보낸 보관함: 곡 길이·아티스트 보강
+    "library_xml": apple_inputs.LIBRARY_XML_NAMES,                                                            # 음악 앱에서 내보낸 보관함: 곡 길이·아티스트 보강
 }
 
 
 def _apple_files_in(folder: Path) -> dict[str, bool]:
-    return {key: any((folder / name).exists() for name in names) for key, names in APPLE_FILES.items()}
+    found = {key: any((folder / name).exists() for name in names) for key, names in APPLE_FILES.items()}
+    found["library_xml"] = apple_inputs.find_library_xml(folder) is not None        # 이름이 달라도 Tracks 가 든 .xml 을 찾는다
+    return found
 
 
 def resolve_apple_dir(raw: str) -> Path | None:

@@ -67,7 +67,7 @@ class MetaProgressTest(unittest.TestCase):
     def test_scrobble_steps_come_first_and_metadata_is_separate(self):
         keys = [k for k, _, _ in STEPS]
         meta_keys = [k for k, _, _ in META_STEPS]
-        self.assertEqual(keys, ["fetch", "preprocess", "artists", "titles"])      # 화면이 기다리는 묶음에는 부가 정보가 없다
+        self.assertEqual(keys, ["fetch", "preprocess", "artists", "titles", "doubles"])      # 화면이 기다리는 묶음에는 부가 정보가 없다
         self.assertEqual(meta_keys, ["durations", "tags", "years"])
         self.assertFalse(set(keys) & set(meta_keys))
 

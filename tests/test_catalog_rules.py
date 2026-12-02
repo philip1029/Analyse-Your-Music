@@ -103,11 +103,13 @@ class _Durations:
 
 
 class PreprocessJudgeTest(unittest.TestCase):
-    def judge(self, idx):
-        rows = [{"uts": str(1_000_000 + 200 * i), "artist": "Y", "track": "Intro", "album": "", "source": "L"}
+    def judge(self, idx, policy=None, artist="Y", trk="Intro"):
+        rows = [{"uts": str(1_000_000 + 200 * i), "artist": artist, "track": trk, "album": "", "source": "L"}
                 for i in range(3)]
         state = {"frozen_through_uts": 0, "provisional_through_uts": 0}
         log = {"counts": defaultdict(int), "end_uts": 10 ** 10, "catalog": idx, "durations": {}}
+        if policy:
+            log["unknown_policy"] = policy
         return pp.judge(rows, state, log, lambda need: _Durations(), None)
 
     def test_noncatalog_goes_to_pending_not_removed(self):
@@ -121,9 +123,29 @@ class PreprocessJudgeTest(unittest.TestCase):
         self.assertEqual({v["rule"] for v in removals.values()}, {"log:no_play"})
         self.assertNotIn("noncatalog_unverifiable", pending)
 
-    def test_no_index_keeps_previous_behavior(self):
-        removals, _, _ = self.judge(None)
+    def test_no_index_is_not_judged_by_default(self):
+        removals, pending, _ = self.judge(None)
+        self.assertEqual(removals, {})
+        self.assertEqual(pending["unknown_to_library"], 1)
+
+    def test_no_index_with_judge_policy_keeps_previous_behavior(self):
+        removals, _, _ = self.judge(None, policy="judge")
         self.assertEqual(len(removals), 3)
+
+    def test_track_missing_from_library_is_pending_not_removed(self):
+        """다른 앱(Spotify 등)으로 연속 재생한 곡: 애플 라이브러리에 없으므로 로그 재생 0 을 근거로 지우지 않는다."""
+        idx = det.CatalogIndex([track("Other", "Z", "9")])
+        removals, pending, _ = self.judge(idx, artist="Spotify Artist", trk="Looped Song")
+        self.assertEqual(removals, {})
+        self.assertEqual(pending["unknown_to_library"], 1)
+        removals, _, _ = self.judge(idx, policy="judge", artist="Spotify Artist", trk="Looped Song")
+        self.assertEqual(len(removals), 3)
+
+    def test_knows(self):
+        idx = det.CatalogIndex([track("Yoshi", "Koji Kondo", "1")])
+        self.assertTrue(idx.knows("Koji Kondo", "Yoshi"))
+        self.assertTrue(idx.knows("근도", "yoshi"))           # 곡명만으로도 찾는다
+        self.assertFalse(idx.knows("Koji Kondo", "Other"))
 
 
 if __name__ == "__main__":

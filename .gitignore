@@ -10,3 +10,7 @@ __pycache__/
 **/.DS_Store
 # 직접 올린 앨범 커버·아티스트 사진 (개인 데이터)
 data/covers/
+# ListenBrainz 가져오기용으로 만든 청취 기록 파일 (개인 데이터)
+data/exports/
+# 파이썬 가상환경 (start.command 가 만든다)
+.venv/

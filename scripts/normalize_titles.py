@@ -41,6 +41,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import preprocess as pp  # noqa: E402  (read_csv / write_csv_atomic 재사용)
 from csv_backup import make_backup  # noqa: E402
 from normalize_artists import simple_key  # noqa: E402
+from sources import baseline_count  # noqa: E402
 
 FIELDS = ("track", "album")
 LOG_FIELDS = ["uts", "utc_time", "artist", "source", "field", "old_title", "new_title", "rule", "changed_at", "track"]
@@ -94,7 +95,7 @@ def build_title_mapping(rows, field):
     for (artist, _), titles in stats.items():
         if len(titles) < 2:
             continue
-        l_count = {t: s["L"] for t, s in titles.items()}
+        l_count = {t: baseline_count(s) for t, s in titles.items()}      # 기준 기록(L·B) 수
         if not any(l_count.values()):
             skipped.append((artist, sorted(titles)))
             continue
@@ -197,4 +198,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

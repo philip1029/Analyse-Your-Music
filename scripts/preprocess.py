@@ -17,6 +17,9 @@ last.fm 스크로블 CSV(uts,utc_time,artist,album,track,source)에서 애플 �
 규칙과 근거 강도
 ----------------
 [log] 애플 재생 로그가 있는 구간 (로그 종료 시각 이전)
+  - 애플 라이브러리(Library Tracks.json)에 **없는** 곡은 기본으로 판정하지 않고 보류(unknown_to_library)로만 보고한다.
+    다른 앱(Spotify·PC 등)으로 들은 곡은 애플 로그에 원래 없으므로 "로그에 재생 0"이 가짜의 증거가 될 수 없다.
+    예전처럼 라이브러리에 없는 곡도 스트리밍 곡으로 보고 판정하려면 .env 에 PREPROCESS_UNKNOWN_TRACKS=judge.
   - 같은 곡이 곡 길이(±2초)만큼 떨어져 반복된 구간(run)에서
       그 날 애플 로그의 실제 재생 수가 0     -> run 전체 제거      (log:no_play)
       0 < 재생 수 < run 길이                 -> 초과분 제거         (log:excess)
@@ -45,10 +48,12 @@ track.getInfo(곡당 1회, 결과는 캐시). 비교 허용 오차는 모두 ±2
 
 상태 파일 (data/preprocess_state.json)
 --------------------------------------
+  상태 파일이 없으면 자동으로 만든다: 그때까지의 기준 기록(L·B)을 모두 처리 완료로 보고 이후 새 행만 판정한다
+  (과거 기록을 처음부터 지우지 않는다). 과거 구간을 다시 훑으려면 상태 파일의 값을 직접 낮추고 --rescan.
   frozen_through_uts      이 시각 이하의 L 행은 확정(애플 로그 또는 이전 감사로 판정 끝)
   provisional_through_uts 이 시각 이하의 L 행에는 provisional 규칙을 이미 적용
   apple_log_end_uts       마지막으로 반영한 애플 로그의 종료 시각
-처음 한 번 `--init-state` 로 만든다 (그 시점의 L 최신 uts 까지를 처리 완료로 본다).
+`--init-state` 로 미리 만들 수도 있다 (그 시점의 기준 기록 최신 uts 까지를 처리 완료로 본다).
 
 사용법
 ------
@@ -76,13 +81,15 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
+from app.data_file import find_scrobble_csv  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
+from sources import is_baseline  # noqa: E402
 import detect_fake_scrobbles as det  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
 DEFAULT_DATA_DIR = ROOT / "data"
 
-FROZEN_INIT_UTS = 1789516799      # 2026-09-15 23:59:59 UTC. 이전은 로그 기반 감사 완료분
 CONTEXT_SECONDS = 7200            # run/충돌 판정에 쓰는 앞쪽 문맥 범위
 CLASH_TOLERANCE = 3               # 다른 곡이 같은 초로 보는 허용 오차(초)
 DURATION_TOLERANCE = det.DURATION_TOLERANCE_SECONDS
@@ -95,8 +102,8 @@ LEDGER_FIELDS = ["uts", "utc_time", "artist", "album", "track", "source",
 # ---------------------------------------------------------------------------
 
 def find_data_csv(data_dir):
-    files = sorted(Path(data_dir).glob("*_scrobbles.csv"))
-    return files[0] if files else None
+    """쓸 스크로블 CSV (backend/app/data_file.py 규칙: DATA_CSV 설정 → 하나뿐인 *_scrobbles.csv). 여럿이면 DataFileError."""
+    return find_scrobble_csv(data_dir)
 
 
 def read_csv(path):
@@ -138,15 +145,31 @@ def utc_str(uts):
     return datetime.fromtimestamp(int(uts), tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def load_api_key():
-    key = os.environ.get("LASTFM_API_KEY")
-    if key:
-        return key
+def setting(name, default=None):
+    """환경 변수 → .env 순으로 읽는다 (스크립트를 터미널에서 직접 돌려도 앱과 같은 설정을 쓰도록)."""
+    value = os.environ.get(name)
+    if value:
+        return value
     try:
         from dotenv import dotenv_values
-        return dotenv_values(ROOT / ".env").get("LASTFM_API_KEY")
+        return dotenv_values(ROOT / ".env").get(name) or default
     except Exception:
-        return None
+        return default
+
+
+def load_api_key():
+    return setting("LASTFM_API_KEY")
+
+
+def unknown_tracks_policy():
+    """라이브러리에 없는 곡을 로그 규칙으로 판정할지: skip(기본, 보류만) / judge(예전 동작)."""
+    return "judge" if (setting("PREPROCESS_UNKNOWN_TRACKS", "skip") or "").strip().lower() == "judge" else "skip"
+
+
+def initial_state(rows):
+    """상태 파일이 없을 때: 지금까지의 기준 기록을 모두 처리 완료로 본다 (과거를 처음부터 지우지 않는다)."""
+    max_base = max((int(r["uts"]) for r in rows if is_baseline(r.get("source")) and str(r.get("uts", "")).isdigit()), default=0)
+    return {"frozen_through_uts": max_base, "provisional_through_uts": max_base, "apple_log_end_uts": None}
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +248,7 @@ def judge(rows, state, log, durations_factory, args):
     log_end = log["end_uts"] if log else None
     lo = min(frozen, prov)
     L = sorted(((int(r["uts"]), i) for i, r in enumerate(rows)
-                if r.get("source", "L") == "L" and str(r.get("uts", "")).isdigit()), key=lambda x: x[0])
+                if is_baseline(r.get("source")) and str(r.get("uts", "")).isdigit()), key=lambda x: x[0])
     all_uts = [u for u, _ in L]
     all_trk = [rows[i]["track"] for _, i in L]
 
@@ -278,6 +301,9 @@ def judge(rows, state, log, durations_factory, args):
             cat = log.get("catalog")
             if cat is not None and cat.is_noncatalog(run["artist"], run["track"]):
                 note("noncatalog_unverifiable", run)      # 애플 로그가 못 보는 곡: 지우지 않음
+                continue
+            if log.get("unknown_policy", "skip") == "skip" and (cat is None or not cat.knows(run["artist"], run["track"])):
+                note("unknown_to_library", run)           # 라이브러리에 없는 곡(다른 앱으로 들었을 수 있음): 지우지 않음
                 continue
             ac = det.apple_corroboration_count(run, log["counts"])
             if ac >= n:
@@ -354,19 +380,21 @@ def main():
     header, rows = read_csv(csv_path)
     if "source" not in header:
         raise SystemExit("source 열이 없는 파일입니다. (A/L 구분이 필요합니다)")
-    max_L = max((int(r["uts"]) for r in rows if r["source"] == "L" and r["uts"].isdigit()), default=0)
+    max_L = max((int(r["uts"]) for r in rows if is_baseline(r["source"]) and r["uts"].isdigit()), default=0)   # 기준 기록(L·B)
 
     if args.init_state:
         if state_path.exists():
             raise SystemExit(f"이미 상태 파일이 있습니다: {state_path}")
-        save_json(state_path, {"frozen_through_uts": FROZEN_INIT_UTS, "provisional_through_uts": max_L,
-                               "apple_log_end_uts": None})
-        print(f"상태 파일 생성: frozen<= {FROZEN_INIT_UTS} ({utc_str(FROZEN_INIT_UTS)} UTC), "
-              f"provisional<= {max_L} ({utc_str(max_L)} UTC)")
+        save_json(state_path, initial_state(rows))
+        print(f"상태 파일 생성: {utc_str(max_L)} UTC 까지의 기준 기록을 처리 완료로 표시했습니다.")
         return
     state = load_json(state_path, None)
     if not state:
-        raise SystemExit("상태 파일이 없습니다. 먼저 `--init-state` 를 한 번 실행하세요.")
+        state = initial_state(rows)
+        if args.apply:
+            save_json(state_path, state)
+        if not args.json:
+            print(f"상태 파일이 없어 새로 만듭니다: {utc_str(max_L)} UTC 까지의 기록은 처리 완료로 보고, 이후 새 행만 판정합니다.")
     if args.rescan:
         state = dict(state, provisional_through_uts=state["frozen_through_uts"])
 
@@ -379,9 +407,10 @@ def main():
     if args.library_xml and not args.apple_dir:
         xml_map = det.load_library_durations(args.library_xml)
     if args.apple_dir:
-        first_pass = {r["track"] for r in rows if r["source"] == "L"}      # 로그에서 모을 곡 범위
+        first_pass = {r["track"] for r in rows if is_baseline(r["source"])}      # 로그에서 모을 곡 범위
         log, xml_map = load_log(args.apple_dir, args.library_xml, first_pass)
         log["catalog"] = None
+        log["unknown_policy"] = unknown_tracks_policy()
         if not args.no_catalog_check:
             log["catalog"] = det.load_catalog_index(Path(args.apple_dir) / "Apple Music Library Tracks.json.zip")
             if log["catalog"] is None:
@@ -469,7 +498,7 @@ def main():
     write_csv_atomic(csv_path, header, kept)
     write_csv_atomic(ledger_path, LEDGER_FIELDS, new_ledger)
 
-    max_now = max((int(r["uts"]) for r in kept if r["source"] == "L"), default=state["provisional_through_uts"])
+    max_now = max((int(r["uts"]) for r in kept if is_baseline(r["source"]) and r["uts"].isdigit()), default=state["provisional_through_uts"])
     new_state = dict(state)
     new_state["provisional_through_uts"] = max(max_now, state["provisional_through_uts"])
     if log:
@@ -486,4 +515,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

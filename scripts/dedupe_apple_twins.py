@@ -35,6 +35,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
 import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
+from sources import BASELINE_SOURCES  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
 
@@ -57,7 +58,7 @@ def find_twins(rows, max_gap=DEFAULT_MAX_GAP):
         key = name_key(r["track"])
         if r.get("source") == "A":
             a_by[key].append(i)
-        elif r.get("source") == "L":
+        elif r.get("source") in BASELINE_SOURCES:          # Last.fm(L)·ListenBrainz(B)
             l_by[key].append(i)
     pairs = []
     for key, a_idx in a_by.items():
@@ -130,4 +131,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

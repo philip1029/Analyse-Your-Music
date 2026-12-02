@@ -162,4 +162,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

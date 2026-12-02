@@ -41,7 +41,7 @@ def list_periods(df: pd.DataFrame, period: str) -> list[dict]:
     elif period == "year":
         keys = dt.dt.strftime("%Y")
     else:
-        keys = (dt.dt.normalize() - pd.to_timedelta(dt.dt.dayofweek, unit="D")).dt.strftime("%Y-%m-%d")
+        keys = (dt.dt.normalize() - pd.to_timedelta(dt.dt.day_of_week, unit="D")).dt.strftime("%Y-%m-%d")
     counts = keys.value_counts().sort_index(ascending=False)
     data_edge = dt.max().normalize() + pd.Timedelta(days=1)       # 기록이 닿은 마지막 날의 끝
     data_start = dt.min().normalize()                              # 기록이 시작된 날의 처음
@@ -380,7 +380,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
         pc = int(prev_hourly.loc[h0:h1 - 1].sum()) if prev_hourly is not None else None
         part_rows.append([name, c, f"{c / len(cur) * 100:.0f}%", (f"{pc / len(prev) * 100:.0f}%" if pc is not None and len(prev) else "-")])
     lines.append(_table(["시간대", "재생 횟수", f"비중({unit_cap})", f"비중({prev_label})"], part_rows))
-    wd = cur["datetime_kst"].dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
+    wd = cur["datetime_kst"].dt.day_of_week.value_counts().reindex(range(7), fill_value=0)
     lines.append("")
     lines.append("### 요일별 합계")
     lines.append(_table(["요일", "재생 횟수"], [[WEEKDAYS[i], int(wd[i])] for i in range(7)]))

@@ -206,7 +206,7 @@ def build_selection_prompt(df: pd.DataFrame, items: list[dict]) -> dict:
 
     # 합집합의 시간 패턴
     lines.append("## 4. 선택 항목을 듣는 시간 패턴 (한국 시간)")
-    wd = kst_sel.dt.dayofweek.value_counts().reindex(range(7), fill_value=0)
+    wd = kst_sel.dt.day_of_week.value_counts().reindex(range(7), fill_value=0)
     lines.append(_table(["요일", *WEEKDAYS], [["재생", *[int(v) for v in wd.values]]]))
     hr = kst_sel.dt.hour.value_counts().reindex(range(24), fill_value=0)
     peak = hr.sort_values(ascending=False).head(3)

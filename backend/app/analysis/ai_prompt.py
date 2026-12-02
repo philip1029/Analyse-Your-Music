@@ -70,7 +70,7 @@ def build_ai_prompt(df: pd.DataFrame) -> str:
     churn = compute_artist_churn(df, recent_weeks=4, top_n=10)
     recent_focus = compute_recent_concentration(df, days=30, top_n=10)
 
-    weekday_counts = df["datetime_kst"].dt.dayofweek.value_counts().sort_index()
+    weekday_counts = df["datetime_kst"].dt.day_of_week.value_counts().sort_index()
     weekday_labels = ["월", "화", "수", "목", "금", "토", "일"]
 
     hourly_counts = df["datetime_kst"].dt.hour.value_counts().reindex(range(24), fill_value=0)

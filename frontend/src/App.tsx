@@ -1086,7 +1086,7 @@ const handleCopyPrompt = () => {
       .then((data) => {
         if (data.success) {
           // 새로 받은 기록에 적용된 전처리(가짜/중복 스크로블 정리) 결과를 함께 보여준다.
-          const added = /새로 추가된 곡: (\d+)개/.exec(data.output ?? "")?.[1];
+          const added = (data.fetch as { added?: number } | null | undefined)?.added;
           const pre = data.preprocess as
             | { error?: string; removed?: number; pending?: Record<string, number> }
             | null
@@ -1114,12 +1114,19 @@ const handleCopyPrompt = () => {
           } else if (titles && (titles.tracks || titles.albums)) {
             parts.push(`제목 표기 통일 곡 ${titles.tracks ?? 0}행 · 앨범 ${titles.albums ?? 0}행`);
           }
+          // Apple 기록(A)과 스크로블(L/B)로 두 번 들어간 같은 재생 정리 결과
+          const doubles = data.doubles as { error?: string; removed?: number; held?: number } | null | undefined;
+          if (doubles?.error) {
+            parts.push(`이중 기록 정리 실패: ${doubles.error}`);
+          } else if (doubles?.removed) {
+            parts.push(`Apple·스크로블 이중 기록 ${doubles.removed}행 정리`);
+          }
           // 곡 길이·태그·발매연도는 스크로블이 반영된 뒤 백그라운드로 채운다 (MetaBar 가 진행과 결과를 보여 준다)
           setRefreshMessage(
             `업데이트 완료!${parts.length ? ` (${parts.join(" · ")})` : ""} 잠시 후 새로고침됩니다...`
           );
           // 정리된 행이 있거나 전처리·제목 통일이 실패했을 때는 결과를 읽을 시간을 더 준다.
-          const needsTime = Boolean(pre?.error || pre?.removed || arts?.error || arts?.changed_rows || titles?.error || titles?.tracks || titles?.albums);
+          const needsTime = Boolean(pre?.error || pre?.removed || arts?.error || arts?.changed_rows || titles?.error || titles?.tracks || titles?.albums || doubles?.error || doubles?.removed);
           setTimeout(() => {
             window.location.reload();
           }, needsTime ? 4000 : 1000);

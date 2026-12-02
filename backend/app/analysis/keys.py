@@ -101,7 +101,7 @@ def resolve_all(df: pd.DataFrame, column: str) -> tuple[pd.Series, pd.Series, pd
                 rep_of[(k, "")] = sorted(totals, key=lambda r: (-totals[r], r))[0]
         mask = nk.isin(multi)
         reps = reps.where(~mask, pd.Series([rep_of.get((k, a), "") for k, a in zip(nk[mask], artist[mask])], index=nk[mask].index))
-    reps = reps.fillna("")
+    reps = reps.astype(object).where(reps.notna(), "")      # 전부 NaN 이면 float 열이라 fillna("") 가 앞으로 오류가 된다
 
     keys = (reps + " - " + names).where(reps != "", names).where(names != "", "")
     return keys, reps, names

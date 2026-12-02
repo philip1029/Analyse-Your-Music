@@ -24,7 +24,7 @@ from normalize_artists import LOG_FIELDS  # noqa: E402
 def _stats(df: pd.DataFrame, name: str) -> dict:
     rows = df[df["artist"] == name]
     src = rows["source"].value_counts()
-    return {"name": name, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)), "total": int(len(rows))}
+    return {"name": name, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)) + int(src.get("B", 0)), "total": int(len(rows))}   # L 칸 = 기준 기록(Last.fm·ListenBrainz)
 
 
 def load_rules(path: Path) -> dict[str, str]:

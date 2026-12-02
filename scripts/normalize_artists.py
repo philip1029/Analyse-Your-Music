@@ -39,6 +39,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import preprocess as pp  # noqa: E402  (read_csv / write_csv_atomic 재사용)
 from csv_backup import make_backup  # noqa: E402
+from sources import baseline_count  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
 KEEP_SEPARATE_FILE = ROOT / "config" / "artist_keep_separate.txt"
@@ -106,7 +107,7 @@ def build_mapping(stats, keep_separate=frozenset()):
     for names in by_key.values():
         if len(names) < 2:
             continue
-        l_counts = {n: stats[n].get("L", 0) for n in names}
+        l_counts = {n: baseline_count(stats[n]) for n in names}      # 기준 기록(L·B) 수
         if not any(l_counts.values()):
             skipped.append(sorted(names))                       # Last.fm 표기를 알 수 없음
             continue
@@ -228,4 +229,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

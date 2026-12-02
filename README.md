@@ -40,21 +40,22 @@ cp .env.example .env
 
 ```
 LASTFM_API_KEY=발급받은_API_키
-USERNAME=본인_last.fm_유저네임
+LASTFM_USERNAME=본인_last.fm_유저네임
 ```
 
 ## 3. 스크로블 데이터 가져오기
 
-처음 실행하기 전에 자신의 Last.fm 청취 기록을 한 번 받아와야 합니다 (의존성은 아래 4번에서 `start.command`가 처음 실행할 때 자동으로 설치하므로, 먼저 한 번 실행해두면 편합니다).
+처음 실행하기 전에 자신의 Last.fm 청취 기록을 한 번 받아와야 합니다. 파이썬 패키지는 아래 4번에서 `start.command`가 처음 실행할 때 이 폴더의 `.venv`(가상환경)에 자동으로 설치하므로, 먼저 한 번 실행해 두면 편합니다 (바로 앱의 "🔄 최신 스크롭 불러오기"로 받아도 됩니다).
 
 ```bash
-cd scripts
-python3 callData.py
+.venv/bin/python scripts/callData.py
 ```
 
 `data/내유저네임_scrobbles.csv` 파일이 생성됩니다. 이후부터는 앱 안의 "🔄 최신 스크롭 불러오기" 버튼으로 갱신할 수 있습니다 (새 기록을 받은 직후 아래 전처리의 `--apply`도 자동으로 같이 실행됩니다). 버튼 옆의 진행률 막대에 현재 단계(Last.fm 받기는 페이지 수까지)와 백분율이 표시됩니다.
 
-새로고침은 **스크로블이 먼저**입니다. Last.fm에서 받기 → 가짜·중복 정리 → 아티스트·제목 표기 통일까지만 기다렸다가 화면을 갱신하고, **곡 길이 → 장르 태그 → 앨범 발매연도**는 그다음에 백그라운드로 채웁니다(곡 길이 최대 60곡, 태그 최대 40명, 연도 최대 40앨범씩). 채우는 동안에는 화면 위쪽에 작은 진행 막대가 뜨고, 끝나면 무엇을 얼마나 채웠는지 알려 줍니다(새로 채운 게 있으면 "화면에 반영" 버튼). 부가 정보를 채우는 중에 새로고침을 또 누르면 같은 기록 파일을 동시에 고치지 않도록 끝날 때까지 기다리라고 알려 줍니다.
+> **Last.fm API는 2026-12-01부터 Pro 구독이 있어야 기록을 읽을 수 있습니다.** Pro가 없으면 스크로블러(FastScrobbler 등)가 ListenBrainz에도 보내게 하고 `.env`에 `LISTENBRAINZ_TOKEN`을 넣으세요. 그러면 새로고침 버튼이 Last.fm 대신 ListenBrainz에서 받습니다(`scripts/fetch_listenbrainz.py`, source=`B`). Last.fm 웹에서 받은 기록 내보내기 JSON은 `scripts/import_lastfm_export.py`로 빈 구간을 채울 수 있습니다.
+
+새로고침은 **스크로블이 먼저**입니다. 받기 → 가짜·중복 정리 → 아티스트·제목 표기 통일 → **Apple·스크로블 이중 기록 정리**까지만 기다렸다가 화면을 갱신하고, **곡 길이 → 장르 태그 → 앨범 발매연도**는 그다음에 백그라운드로 채웁니다(곡 길이 최대 60곡, 태그 최대 40명, 연도 최대 40앨범씩). 채우는 동안에는 화면 위쪽에 작은 진행 막대가 뜨고, 끝나면 무엇을 얼마나 채웠는지 알려 줍니다(새로 채운 게 있으면 "화면에 반영" 버튼). 부가 정보를 채우는 중에 새로고침을 또 누르면 같은 기록 파일을 동시에 고치지 않도록 끝날 때까지 기다리라고 알려 줍니다.
 
 ### Apple Music 재생 기록도 같이 쓰고 싶다면
 
@@ -65,6 +66,8 @@ Last.fm을 쓰기 전부터의 재생 기록이 Apple Music에 남아있다면, 
 리포 루트의 `start.command`를 더블클릭하면 백엔드(`:8000`)와 프론트엔드(`:5173`)가 같이 뜨고, 브라우저가 자동으로 열립니다. 창을 닫거나 `Ctrl+C`를 누르면 둘 다 종료됩니다.
 
 처음 실행할 때 의존성을 자동으로 설치하므로 시간이 조금 걸릴 수 있습니다.
+
+파이썬 패키지는 시스템 파이썬이 아니라 이 폴더의 **`.venv`**(가상환경)에 설치됩니다. 맥의 Homebrew 파이썬은 패키지를 직접 설치하지 못하게 막혀 있어서(`externally-managed-environment` 오류) 이렇게 합니다. `requirements.txt`가 바뀐 때만 다시 설치하고, 파이썬을 업데이트해서 `.venv`가 깨지면 자동으로 다시 만듭니다. 터미널에서 스크립트를 직접 실행할 때는 이 문서의 `python3 scripts/...` 대신 `.venv/bin/python scripts/...` 를 쓰거나, 먼저 `source .venv/bin/activate` 를 하세요.
 
 ## 데이터는 어디 저장되나요
 
@@ -270,13 +273,29 @@ python3 scripts/import_favorites.py list.txt --apply  # 저장
   장르·언어권·집중도 / 분석 요청. 연간은 월별 표(월별 Top 아티스트·신규 아티스트 수), 연도별 추이, 연간 하이라이트
   (가장 많이 들은 날, 최장 연속 청취일)가 추가됩니다.
 
+## 데이터 정리 순서 (새로고침이 자동으로 하는 것)
+
+새 기록이 들어올 때마다 아래를 이 순서로 돌립니다. 모두 규칙 기반(같은 입력 → 같은 결과)이고, 바뀌는 게 있으면 백업(`data/*.bak_<종류>_*.gz`)과 행 단위 기록을 남깁니다.
+
+1. **받기**: ListenBrainz(`fetch_listenbrainz.py`) 또는 Last.fm(`callData.py`). 이미 있는 재생·전처리가 지운 재생은 다시 넣지 않습니다.
+2. **가짜·중복 스크로블 정리**: `preprocess.py --apply` (아래 "스크로블 전처리").
+3. **표기 통일**: `normalize_artists.py`, `normalize_titles.py`.
+4. **Apple·스크로블 이중 기록 정리**: `dedupe_al_doubles.py --apply --if-needed`. 같은 재생이 Apple 재생 기록(A)과 스크로블(L/B)로 두 번 들어간 것을 Apple 재생 로그 기준으로 지웁니다.
+   - 대상: (곡, 날짜)마다 우리 기록 수가 그날 Apple 로그의 실제 재생 세션 수보다 많은 경우만. 지우는 개수는 그 초과분까지만입니다.
+   - A 행으로 이미 기록된 Apple 세션을 빼고, 남은 세션마다 가장 가까운 L 은 남깁니다. 나머지 L 중에서 그 시각에 Apple 이 다른 곡을 재생 중이던 것(시각이 실제가 아님) → 같은 곡 A 와 가까운 순으로 지웁니다.
+   - L 시각 앞뒤 30분에 Apple 재생이 전혀 없으면 다른 기기에서 들었을 수 있어 지우지 않고 보류합니다. Apple 이 볼 수 없는 곡(내 파일 등)과 라이브러리에 없는 곡은 건드리지 않습니다.
+   - Apple 데이터가 없으면 건너뛰고, 마지막 정리 뒤로 Apple 내보내기와 판정 범위의 기록이 그대로면 로그를 다시 읽지 않습니다(`data/al_double_state.json`).
+   - 지운 행은 `data/al_double_log.csv` 와 `data/preprocess_removed.csv`(rule `apple:al_double`)에 남습니다. 후보 목록은 `data/al_double_candidates.csv`.
+
+Apple 내보내기를 새로 받아 넣었다면 새로고침을 한 번 누르거나 위 스크립트를 직접 돌리세요. ListenBrainz 업로드용 파일(`export_listenbrainz.py`)은 정리하지 않은 이중 기록이 남아 있으면 만들어지지 않습니다.
+
 ## 스크로블 전처리 (`scripts/preprocess.py`)
 
 애플 뮤직 연동이 만든 가짜/중복 스크로블을 걸러냅니다. `source` 열(A=애플 로그 유래, L=last.fm 유래)은
 바꾸지 않고, 판정과 제거는 L 행에만 적용합니다. 기본은 dry-run이고, 반영하면 백업과 제거 기록이 남습니다.
 
 ```bash
-python3 scripts/preprocess.py --init-state    # 최초 1회 (상태 파일 생성)
+python3 scripts/preprocess.py --init-state    # (선택) 상태 파일 미리 만들기 — 없으면 처음 실행할 때 자동으로 만든다
 python3 scripts/preprocess.py                 # dry-run: 새 행만 판정해서 보고
 python3 scripts/preprocess.py --apply         # 실제 반영 (data/*.bak_preprocess_*.gz 백업 + 제거 기록)
 python3 scripts/preprocess.py --apply --apple-dir "<Apple Music Activity 폴더>"   # 애플 데이터를 새로 받았을 때

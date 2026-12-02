@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
+from app.data_file import find_scrobble_csv  # noqa: E402  (서버와 같은 데이터 파일 규칙)
 
 import pandas as pd  # noqa: E402
 
@@ -23,7 +24,7 @@ from app.analysis import favorites  # noqa: E402
 
 
 def load_df(data_dir: Path) -> pd.DataFrame:
-    files = sorted(data_dir.glob("*_scrobbles.csv"))
+    files = [p for p in [find_scrobble_csv(data_dir)] if p]
     if not files:
         raise SystemExit("data 폴더에 scrobbles csv 가 없습니다.")
     df = pd.read_csv(files[0], encoding="utf-8-sig")

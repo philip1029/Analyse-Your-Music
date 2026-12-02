@@ -11,10 +11,11 @@ cd "$DIR"
 HOST="127.0.0.1"
 if [ "$1" = "--lan" ]; then
   HOST="0.0.0.0"
+  export AYM_LAN=1          # 백엔드가 같은 Wi-Fi(사설 IP)에서 온 화면의 요청도 받게 한다 (backend/app/security.py)
 fi
 
 if [ ! -f "$DIR/.env" ]; then
-  echo "⚠️  .env 파일이 없습니다. .env.example을 복사해서 LASTFM_API_KEY / USERNAME을 채워주세요."
+  echo "⚠️  .env 파일이 없습니다. .env.example을 복사해서 LASTFM_API_KEY / LASTFM_USERNAME을 채워주세요 (Last.fm 대신 ListenBrainz 를 쓰면 LISTENBRAINZ_TOKEN)."
   echo "   (없어도 서버는 켜지지만 Last.fm 연동 기능은 동작하지 않습니다)"
   echo ""
 fi
@@ -24,8 +25,37 @@ if [ ! -d "$DIR/data" ] || [ -z "$(ls -A "$DIR/data"/*_scrobbles.csv 2>/dev/null
   echo ""
 fi
 
-echo "백엔드 의존성 확인 중..."
-pip3 install -q -r "$DIR/backend/requirements.txt"
+# 파이썬 패키지는 이 폴더의 .venv(가상환경)에 설치한다. 맥(Homebrew 등)의 시스템 파이썬은 패키지를 직접 설치하지 못하게 막혀 있다(PEP 668).
+VENV="$DIR/.venv"
+if [ -x "$VENV/bin/python" ] && ! "$VENV/bin/python" -c "pass" 2>/dev/null; then
+  echo "가상환경이 깨져 있어 다시 만듭니다 (파이썬이 업데이트되면 이럴 수 있어요)..."
+  rm -rf "$VENV"
+fi
+if [ ! -x "$VENV/bin/python" ]; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "❌ python3 를 찾지 못했습니다. https://www.python.org 에서 Python 3.10 이상을 설치해 주세요."
+    exit 1
+  fi
+  if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+    echo "❌ Python 3.10 이상이 필요합니다 (지금: $(python3 --version 2>&1))."
+    exit 1
+  fi
+  echo "가상환경 만드는 중 (.venv)..."
+  python3 -m venv "$VENV"
+fi
+PYTHON="$VENV/bin/python"
+
+# requirements.txt 가 바뀌었을 때만 설치한다 (매번 설치하면 시작이 느리다)
+REQ_STAMP="$VENV/.requirements.sha"
+REQ_NOW="$(shasum "$DIR/backend/requirements.txt" | cut -d' ' -f1)"
+if [ ! -f "$REQ_STAMP" ] || [ "$(cat "$REQ_STAMP")" != "$REQ_NOW" ]; then
+  echo "백엔드 의존성 설치 중..."
+  if ! "$PYTHON" -m pip install -q -r "$DIR/backend/requirements.txt"; then
+    echo "❌ 백엔드 의존성 설치에 실패했습니다. 인터넷 연결을 확인하고 다시 실행해 주세요."
+    exit 1
+  fi
+  echo "$REQ_NOW" > "$REQ_STAMP"
+fi
 
 echo "프론트엔드 의존성 확인 중..."
 (cd "$DIR/frontend" && npm install --silent)
@@ -40,7 +70,7 @@ cleanup() {
 trap cleanup INT TERM HUP
 
 echo "백엔드 서버 시작 → http://localhost:8000"
-(cd "$DIR/backend" && exec uvicorn app.main:app --reload --host "$HOST" --port 8000) &
+(cd "$DIR/backend" && exec "$PYTHON" -m uvicorn app.main:app --reload --host "$HOST" --port 8000) &
 BACKEND_PID=$!
 
 echo "프론트엔드 서버 시작 → http://localhost:5173"

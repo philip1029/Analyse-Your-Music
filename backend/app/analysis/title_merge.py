@@ -29,7 +29,7 @@ def titles_of(df: pd.DataFrame, artist: str, kind: str) -> list[dict]:
     out = []
     for title, g in rows.groupby(kind):
         src = g["source"].value_counts()
-        out.append({"title": title, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)), "total": int(len(g))})
+        out.append({"title": title, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)) + int(src.get("B", 0)), "total": int(len(g))})   # L 칸 = 기준 기록(L·B)
     return sorted(out, key=lambda x: (-x["total"], x["title"]))
 
 
@@ -172,7 +172,7 @@ def unpaired_albums(df: pd.DataFrame, artist: str) -> list[dict]:
     rows = df[(df["artist"] == artist) & (df["album"] != "") & (df["track"] != "")]
     out = []
     for album, g in rows.groupby("album"):
-        per = g.groupby("track")["source"].agg(A=lambda s: int((s == "A").sum()), L=lambda s: int((s == "L").sum()))
+        per = g.groupby("track")["source"].agg(A=lambda s: int((s == "A").sum()), L=lambda s: int(s.isin(["L", "B"]).sum()))
         a_only, l_only = int((per["L"] == 0).sum()), int((per["A"] == 0).sum())
         if a_only and l_only:
             out.append({"album": album, "a_only": a_only, "l_only": l_only, "plays": int(len(g))})
@@ -188,7 +188,7 @@ def album_pairing(df: pd.DataFrame, artist: str, album: str, get_duration) -> di
     titles = []
     for t, g in rows.groupby("track"):
         src = g["source"].value_counts()
-        titles.append({"title": t, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)), "duration": get_duration(artist, t)})
+        titles.append({"title": t, "A": int(src.get("A", 0)), "L": int(src.get("L", 0)) + int(src.get("B", 0)), "duration": get_duration(artist, t)})
     left = sorted((t for t in titles if t["L"] == 0), key=lambda t: (-t["A"], t["title"]))
     right = sorted((t for t in titles if t["L"] > 0), key=lambda t: (-t["L"], t["title"]))
 

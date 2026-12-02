@@ -1,4 +1,5 @@
 import subprocess
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -22,7 +23,7 @@ def _run(cmd: list[str], cwd: Path) -> dict:
 def install_deps() -> dict:
     """start.command가 켤 때마다 하는 것과 동일한 설치를 웹 화면에서 수동으로 다시 돌린다."""
     pip_result = _run(
-        ["pip3", "install", "-r", str(REPO_ROOT / "backend" / "requirements.txt")],
+        [sys.executable, "-m", "pip", "install", "-r", str(REPO_ROOT / "backend" / "requirements.txt")],
         cwd=REPO_ROOT,
     )
     npm_result = _run(["npm", "install"], cwd=REPO_ROOT / "frontend")

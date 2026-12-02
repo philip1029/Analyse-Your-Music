@@ -10,17 +10,67 @@
 """
 
 import argparse
+import contextlib
 import gzip
 import os
 import re
 import shutil
 import sys
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_KEEP = 5
 _NAME = re.compile(r"\.bak_(?P<kind>[A-Za-z0-9]+)_(?P<stamp>\d{8}_\d{6})(?P<gz>\.gz)?$")
+
+
+LOCK_NAME = "scrobbles.lock"
+DEFAULT_DATA_DIR = SCRIPT_DIR.parent / "data"
+_held = threading.local()
+
+
+class DataLockTimeout(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def data_lock(data_dir=None, timeout: float = 120.0):
+    """스크로블 CSV 를 읽고-고치고-쓰는 동안 잡는 공용 잠금 (data/scrobbles.lock).
+    정리 스크립트와 서버의 쓰기 기능이 같은 파일을 동시에 고쳐 한쪽 변경이 사라지는 것을 막는다.
+    같은 스레드 안에서 다시 잡으면 그대로 통과한다. timeout 초 안에 못 잡으면 DataLockTimeout.
+    fcntl 이 없는 OS(Windows)에서는 잠금 없이 진행한다."""
+    if getattr(_held, "depth", 0):
+        _held.depth += 1
+        try:
+            yield
+        finally:
+            _held.depth -= 1
+        return
+    try:
+        import fcntl
+    except ImportError:                       # Windows
+        yield
+        return
+    data_dir = Path(data_dir or DEFAULT_DATA_DIR)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    with open(data_dir / LOCK_NAME, "a+") as fh:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise DataLockTimeout("다른 작업이 기록 파일을 고치는 중이에요. 끝난 뒤에 다시 시도해 주세요.")
+                time.sleep(0.2)
+        _held.depth = 1
+        try:
+            yield
+        finally:
+            _held.depth = 0
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def keep_count() -> int:
@@ -149,4 +199,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with data_lock():
+        main()

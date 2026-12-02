@@ -97,7 +97,7 @@ class _Ctx:
         d["md"] = dt.dt.strftime("%m-%d")
         d["year"] = dt.dt.year
         d["hour"] = dt.dt.hour
-        d["wd"] = dt.dt.weekday
+        d["wd"] = dt.dt.day_of_week
 
         def nk(col):
             return d[col].map({v: name_key(v) if v else "" for v in d[col].unique()})
@@ -343,7 +343,7 @@ def _weekend(c: _Ctx):
     span = pd.date_range(c.d["day"].iloc[0], c.d["day"].iloc[-1])
     if len(span) < MIN_DAYS_FOR_WEEKEND:
         return []
-    we_days = int((span.weekday >= 5).sum())
+    we_days = int((span.day_of_week >= 5).sum())
     wk_days = len(span) - we_days
     we_plays = int((c.d["wd"] >= 5).sum())
     wk_plays = len(c.d) - we_plays

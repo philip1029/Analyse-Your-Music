@@ -30,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
+from app.data_file import find_scrobble_csv  # noqa: E402  (서버와 같은 데이터 파일 규칙)
 
 import pandas as pd  # noqa: E402
 
@@ -60,7 +61,7 @@ def main():
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir)
-    csv_files = sorted(data_dir.glob("*_scrobbles.csv"))
+    csv_files = [p for p in [find_scrobble_csv(data_dir)] if p]
     if not csv_files:
         raise SystemExit("data 폴더에 *_scrobbles.csv 가 없습니다.")
     cache_path = data_dir / ay.CACHE_NAME

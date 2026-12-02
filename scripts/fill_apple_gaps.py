@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 import build_apple_sessions as bas  # noqa: E402
 import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
+from sources import BASELINE_SOURCES  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
 
@@ -194,7 +195,7 @@ def main():
         t = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() - 9 * 3600     # KST 자정
         return int(t) + (86399 if end else 0)
 
-    l_uts = [int(r["uts"]) for r in rows if r.get("source") == "L" and r.get("uts")]
+    l_uts = [int(r["uts"]) for r in rows if r.get("source") in BASELINE_SOURCES and str(r.get("uts", "")).isdigit()]
     since = day_uts(args.since) if args.since else (min(l_uts) if l_uts else 0)
     until = day_uts(args.until, end=True) if args.until else None
 
@@ -246,4 +247,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

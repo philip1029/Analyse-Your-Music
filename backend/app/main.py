@@ -4,6 +4,7 @@ import re
 import threading
 from datetime import datetime
 import subprocess
+import sys
 from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI
@@ -30,8 +31,9 @@ from app.analysis.library import ranked_page, artist_detail, album_detail, track
 from app.analysis.search import search_library
 from app.analysis.artist_fill import apply_assignments, missing_groups
 from app.analysis import artist_merge, title_merge
-from app.analysis.listening_time import attach_durations, time_summary, weights
+from csv_backup import DataLockTimeout, data_lock  # noqa: E402  (artist_merge 가 scripts 폴더를 경로에 넣는다)
 from app.analysis.monthly_leaders import monthly_leaders
+from app.analysis.listening_time import attach_durations, time_summary, weights
 from app.analysis.consistency import compute_consistency, stats_for_keys
 from app.analysis.taste import (
     get_artist_tags_page,
@@ -51,19 +53,41 @@ from app.analysis.recommend import build_recommendations
 from app.analysis import selection
 from app.analysis import favorites
 from app.analysis.fun_facts import KST, build_facts
-from app.env_config import get_config_status, save_config
+from app.env_config import get_config_status, lastfm_username, save_config
 from app.deps_install import install_deps
+from app.data_file import DataFileError, find_scrobble_csv
+from app import security
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
 app = FastAPI()
 
+
+@app.exception_handler(DataFileError)
+def _data_file_error(_request, exc: DataFileError):
+    """스크로블 CSV 가 여러 개라 어느 것을 쓸지 모를 때: 조용히 하나를 고르지 않고 이유를 알린다."""
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=409, content={"error": str(exc)})
+
+# 이 컴퓨터(LAN 모드면 같은 Wi-Fi)의 화면만 응답을 읽을 수 있게 한다 (예전에는 "*" 라 아무 웹사이트나 기록을 읽을 수 있었다)
+_LAN = security.lan_mode()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=security.origin_regex(_LAN),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _reject_foreign_requests(request, call_next):
+    """다른 사이트가 보낸 쓰기 요청(CSRF)과 낯선 Host(DNS 리바인딩)를 막는다. 규칙은 app/security.py."""
+    blocked = security.check_request(request.method, request.headers.get("host"), request.headers.get("origin"),
+                                     request.headers.get("sec-fetch-site"), _LAN)
+    if blocked:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=blocked[0], content={"error": blocked[1]})
+    return await call_next(request)
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 _year_lookup = album_years.AlbumYearLookup(DATA_DIR / album_years.CACHE_NAME)
@@ -101,10 +125,10 @@ def _load_base_df(path: Path) -> pd.DataFrame:
 
 def get_filtered_df(start: str | None, end: str | None) -> pd.DataFrame | None:
     """CSV를 읽고 기간 필터까지 적용한 데이터프레임을 반환한다."""
-    csv_files = list(DATA_DIR.glob("*_scrobbles.csv"))
-    if not csv_files:
+    csv_path = find_scrobble_csv(DATA_DIR)
+    if csv_path is None:
         return None
-    df = _load_base_df(csv_files[0])
+    df = _load_base_df(csv_path)
     # 애플 뮤직 유래(A) 기록 중 라이브러리에서 아티스트/앨범을 못 찾은 일부 곡은
     # artist/album/track이 빈 칸으로 저장되어 있는데, pandas가 이를 NaN(float)으로
     # 읽어들인다. 이 NaN이 그대로 내려가면 문자열 메서드 호출(.lower() 등)에서
@@ -358,7 +382,7 @@ def listening_weekday(metric: str = "plays", start: str | None = None, end: str 
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
     df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
-    df["weekday"] = df["datetime_kst"].dt.dayofweek
+    df["weekday"] = df["datetime_kst"].dt.day_of_week
 
     weekday_counts = _grouped(df, "weekday", metric).reindex(range(7), fill_value=0)
     weekday_labels = ["월", "화", "수", "목", "금", "토", "일"]
@@ -408,7 +432,6 @@ def listening_yearly(metric: str = "plays", start: str | None = None, end: str |
     }
 
 
-@app.get("/api/music/top")
 @app.get("/api/overview/monthly-leaders")
 def overview_monthly_leaders(start: str | None = None, end: str | None = None, metric: str = "plays"):
     """달마다 가장 많이 들은 아티스트. metric=plays(기본)는 재생 횟수, metric=time 은 들은 시간이 먼저."""
@@ -420,6 +443,7 @@ def overview_monthly_leaders(start: str | None = None, end: str | None = None, m
     return {"metric": metric, "leaders": monthly_leaders(df, metric)}
 
 
+@app.get("/api/music/top")
 def music_top(
     category: str = "artist",
     limit: int = 20,
@@ -579,11 +603,11 @@ def taste_tag_compare(month: str, start: str | None = None, end: str | None = No
 
 @app.get("/api/validate")
 def validate():
-    csv_files = list(DATA_DIR.glob("*_scrobbles.csv"))
-    if not csv_files:
+    csv_path = find_scrobble_csv(DATA_DIR)
+    if csv_path is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
-    df = load_csv_safely(csv_files[0])
+    df = load_csv_safely(csv_path)
     result = validate_csv(df)
     return result
 
@@ -591,6 +615,20 @@ def validate():
 TAG_FILL_LIMIT = 40   # 새로고침 한 번에 태그를 조회할 최대 아티스트 수
 FILL_LIMIT = 60   # 새로고침 한 번에 길이를 조회할 최대 곡 수
 ALBUM_YEAR_REFRESH_LIMIT = 40   # 새로고침 뒤 백그라운드로 발매연도를 조회할 최대 앨범 수 (MusicBrainz 는 초당 1회라 앨범당 1~2초)
+
+
+FETCH_TIMEOUT = 600   # Last.fm 받기 최대 시간(초). 넘으면 멈추지만 callData 가 중간까지 저장해 두므로 다음에 이어 받는다
+
+
+def _last_json_line(stdout: str) -> dict | None:
+    """스크립트 출력에서 마지막 JSON 한 줄 (없거나 깨졌으면 None)."""
+    for line in reversed((stdout or "").splitlines()):
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                return None
+    return None
 
 
 refresh_progress = RefreshProgress()                # 1) 스크로블 묶음 (받기 → 정리 → 표기 통일)
@@ -674,21 +712,42 @@ def refresh_scrobbles():
     return result
 
 
+def _use_listenbrainz() -> bool:
+    """.env 에 ListenBrainz 토큰이나 유저네임이 있으면 Last.fm 대신 ListenBrainz 에서 받는다 (Last.fm API 는 2026-12부터 Pro 전용).
+    서버를 다시 켜지 않아도 바로 반영되도록 매번 .env 를 읽는다."""
+    from dotenv import dotenv_values
+    env_file = Path(__file__).resolve().parent.parent.parent / ".env"
+    values = dotenv_values(env_file) if env_file.exists() else {}
+    return any((values.get(k) or os.environ.get(k) or "").strip() for k in ("LISTENBRAINZ_TOKEN", "LISTENBRAINZ_USERNAME"))
+
+
 def _refresh_scrobbles():
-    username = os.environ.get("USERNAME")
-    if not username:
-        return {"success": False, "error": "USERNAME이 설정되지 않았습니다."}
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    script_path = scripts_dir / "callData.py"
 
-    script_path = Path(__file__).resolve().parent.parent.parent / "scripts" / "callData.py"
+    if _use_listenbrainz():
+        cmd, service = [sys.executable, str(scripts_dir / "fetch_listenbrainz.py"), "--json"], "ListenBrainz"
+        timeout_msg = "ListenBrainz 에서 받는 데 시간이 오래 걸려 멈췄어요. 파일은 바뀌지 않았고, 다시 누르면 처음부터 다시 받습니다."
+    else:
+        username = lastfm_username()
+        if not username:
+            return {"success": False, "error": "Last.fm 유저네임이 설정되지 않았습니다. 데이터 구역 → 설정에서 넣어 주세요."}
+        cmd, service = [sys.executable, str(script_path), username, "--json"], "Last.fm"
+        # callData 는 오래된 페이지부터 받아 중간중간 저장하므로, 다시 누르면 저장된 곳 뒤부터 이어 받는다
+        timeout_msg = "Last.fm 에서 받는 데 시간이 오래 걸려 멈췄어요. 받은 기록은 중간까지 저장됐고, 다시 누르면 이어서 받습니다."
 
-    refresh_progress.begin("fetch")
+    refresh_progress.begin("fetch", f"{service}에서 새 스크롭 받는 중")
     try:
-        result = _run_fetch(["python3", str(script_path), username], 120)
+        result = _run_fetch(cmd, FETCH_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return {"success": False, "error": "스크립트 실행 시간 초과"}
+        return {"success": False, "error": timeout_msg}
 
+    fetch = _last_json_line(result.stdout)
     if result.returncode != 0:
-        return {"success": False, "error": result.stderr[-2000:]}
+        message = (fetch or {}).get("error") or result.stderr[-2000:]
+        if fetch and fetch.get("saved"):
+            message += f" (받은 {fetch.get('added', 0)}개는 저장했어요. 다시 누르면 이어서 받습니다.)"
+        return {"success": False, "error": message, "fetch": fetch}
 
     # 새로 받은 기록에 전처리(가짜/중복 기록 제거)를 적용한다. 실패해도 새로고침 자체는
     # 성공으로 둔다 (원본은 백업되고, 지운 행은 data/preprocess_removed.csv 에 남는다).
@@ -697,7 +756,7 @@ def _refresh_scrobbles():
     pre_script = script_path.with_name("preprocess.py")
     try:
         pre = subprocess.run(
-            ["python3", str(pre_script), "--apply", "--json"],
+            [sys.executable, str(pre_script), "--apply", "--json"],
             capture_output=True,
             text=True,
             timeout=180,
@@ -718,7 +777,7 @@ def _refresh_scrobbles():
     art_script = script_path.with_name("normalize_artists.py")
     try:
         art = subprocess.run(
-            ["python3", str(art_script), "--apply", "--json"],
+            [sys.executable, str(art_script), "--apply", "--json"],
             capture_output=True,
             text=True,
             timeout=120,
@@ -740,7 +799,7 @@ def _refresh_scrobbles():
     norm_script = script_path.with_name("normalize_titles.py")
     try:
         norm = subprocess.run(
-            ["python3", str(norm_script), "--apply", "--json"],
+            [sys.executable, str(norm_script), "--apply", "--json"],
             capture_output=True,
             text=True,
             timeout=120,
@@ -755,8 +814,26 @@ def _refresh_scrobbles():
     except Exception as e:  # noqa: BLE001
         titles = {"error": str(e)}
 
+    # 같은 재생이 Apple 기록(A)과 스크로블(L/B)로 두 번 들어간 것을 Apple 재생 로그 기준으로 정리한다 (scripts/dedupe_al_doubles.py).
+    # Apple 데이터가 없거나, 마지막 정리 뒤로 Apple 내보내기와 판정 범위의 기록이 그대로면 로그를 읽지 않고 바로 끝난다.
+    refresh_progress.begin("doubles")
+    doubles = None
+    try:
+        dd = subprocess.run(
+            [sys.executable, str(script_path.with_name("dedupe_al_doubles.py")), "--apply", "--if-needed", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        doubles = _last_json_line(dd.stdout) if dd.returncode == 0 else {"error": (dd.stderr or dd.stdout)[-500:]}
+    except subprocess.TimeoutExpired:
+        doubles = {"error": "이중 기록 정리 시간 초과"}
+    except Exception as e:  # noqa: BLE001
+        doubles = {"error": str(e)}
+
     # 곡 길이·태그·발매연도는 여기서 기다리지 않는다: 응답 뒤에 _run_metadata 가 백그라운드로 채운다.
-    return {"success": True, "output": result.stdout[-2000:], "preprocess": preprocess, "artists": artists_norm, "titles": titles}
+    return {"success": True, "output": result.stdout[-2000:], "fetch": fetch, "preprocess": preprocess, "artists": artists_norm,
+            "titles": titles, "doubles": doubles}
 
 
 def _run_metadata(scripts_dir: Path) -> None:
@@ -778,7 +855,7 @@ def _fill_metadata(script_path: Path) -> dict:
     dur_script = script_path.with_name("fill_durations.py")
     try:
         dur_run = subprocess.run(
-            ["python3", str(dur_script), "--json", "--limit", str(FILL_LIMIT)],
+            [sys.executable, str(dur_script), "--json", "--limit", str(FILL_LIMIT)],
             capture_output=True,
             text=True,
             timeout=90,
@@ -800,7 +877,7 @@ def _fill_metadata(script_path: Path) -> dict:
     if os.environ.get("LASTFM_API_KEY"):
         try:
             tag_run = subprocess.run(
-                ["python3", str(tag_script), "--json", "--limit", str(TAG_FILL_LIMIT)],
+                [sys.executable, str(tag_script), "--json", "--limit", str(TAG_FILL_LIMIT)],
                 capture_output=True,
                 text=True,
                 timeout=60,
@@ -822,7 +899,7 @@ def _fill_metadata(script_path: Path) -> dict:
     years_script = script_path.with_name("fill_album_years.py")
     try:
         subprocess.Popen(
-            ["python3", str(years_script), "--json", "--limit", str(ALBUM_YEAR_REFRESH_LIMIT)],
+            [sys.executable, str(years_script), "--json", "--limit", str(ALBUM_YEAR_REFRESH_LIMIT)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
@@ -862,10 +939,10 @@ def diversity(start: str | None = None, end: str | None = None):
 
 @app.get("/api/debug/empty-album")
 def debug_empty_album():
-    csv_files = list(DATA_DIR.glob("*_scrobbles.csv"))
-    if not csv_files:
+    csv_path = find_scrobble_csv(DATA_DIR)
+    if csv_path is None:
         return {"error": "no csv"}
-    df = load_csv_safely(csv_files[0])
+    df = load_csv_safely(csv_path)
     empty_rows = df[df["album"].isna() | (df["album"] == "")]
     empty_rows = empty_rows.fillna("")  # NaN을 빈 문자열로 변환
     return empty_rows.to_dict(orient="records")
@@ -898,8 +975,9 @@ class ArtistFillBody(BaseModel):
 def artist_fill(body: ArtistFillBody):
     """빈 artist 를 직접 채운다. 이미 있는 아티스트와 표기만 다르면 기존 표기로 합친다. 백업과 변경 기록(data/artist_fill_log.csv)을 남긴다."""
     try:
-        return apply_assignments(DATA_DIR, [a.model_dump() for a in body.assignments])
-    except ValueError as e:
+        with data_lock(DATA_DIR, timeout=10):
+            return apply_assignments(DATA_DIR, [a.model_dump() for a in body.assignments])
+    except (ValueError, DataLockTimeout) as e:
         return {"error": str(e)}
 
 
@@ -945,7 +1023,7 @@ def artist_merge_apply(body: ArtistMergeBody):
         return {"error": check["error"]}
     script = Path(__file__).resolve().parent.parent.parent / "scripts" / "normalize_artists.py"
     before = artist_merge.add_rule(ARTIST_MERGE_FILE, body.variant, body.canonical)
-    cmd = ["python3", str(script), "--apply", "--json"]
+    cmd = [sys.executable, str(script), "--apply", "--json"]
     if body.rename and check["rename"]:
         cmd += ["--allow-new", body.canonical.strip()]       # 새 이름은 이번 실행에서만 허용한다 (적용되면 이후엔 기록에 있는 이름이 된다)
     try:
@@ -965,8 +1043,9 @@ def artist_merge_apply(body: ArtistMergeBody):
 def artist_merge_undo(body: ArtistMergeBody):
     """합치기를 되돌린다: 규칙을 지우고 그때 이름이 바뀐 행을 원래 이름으로 복원한다(백업·변경 기록 포함)."""
     try:
-        return artist_merge.undo_merge(DATA_DIR, ARTIST_MERGE_FILE, ARTIST_MERGE_FILE.with_name("artist_canonical.txt"), body.variant, body.canonical)
-    except ValueError as e:
+        with data_lock(DATA_DIR, timeout=10):
+            return artist_merge.undo_merge(DATA_DIR, ARTIST_MERGE_FILE, ARTIST_MERGE_FILE.with_name("artist_canonical.txt"), body.variant, body.canonical)
+    except (ValueError, DataLockTimeout) as e:
         return {"error": str(e)}
 
 
@@ -1022,7 +1101,7 @@ def title_merge_apply(body: TitleMergeBody):
     script = Path(__file__).resolve().parent.parent.parent / "scripts" / "normalize_titles.py"
     before = title_merge.add_rule(TITLE_MERGE_FILE, body.kind, body.artist, body.variant, body.canonical)
     try:
-        run = subprocess.run(["python3", str(script), "--apply", "--json"], capture_output=True, text=True, timeout=120)
+        run = subprocess.run([sys.executable, str(script), "--apply", "--json"], capture_output=True, text=True, timeout=120)
         json_lines = [ln for ln in run.stdout.splitlines() if ln.startswith("{")]
         result = json.loads(json_lines[-1]) if run.returncode == 0 and json_lines else None
     except Exception as e:  # noqa: BLE001
@@ -1097,7 +1176,7 @@ def title_merge_bulk(body: TitleBulkBody):
     for p in ok[1:]:
         title_merge.add_rule(TITLE_MERGE_FILE, body.kind, body.artist, p["variant"], p["canonical"])
     try:
-        run = subprocess.run(["python3", str(script), "--apply", "--json"], capture_output=True, text=True, timeout=120)
+        run = subprocess.run([sys.executable, str(script), "--apply", "--json"], capture_output=True, text=True, timeout=120)
         json_lines = [ln for ln in run.stdout.splitlines() if ln.startswith("{")]
         result = json.loads(json_lines[-1]) if run.returncode == 0 and json_lines else None
     except Exception as e:  # noqa: BLE001
@@ -1112,8 +1191,9 @@ def title_merge_bulk(body: TitleBulkBody):
 @app.post("/api/title-merge/undo")
 def title_merge_undo(body: TitleMergeBody):
     try:
-        return title_merge.undo_merge(DATA_DIR, TITLE_MERGE_FILE, body.kind, body.artist, body.variant, body.canonical)
-    except ValueError as e:
+        with data_lock(DATA_DIR, timeout=10):
+            return title_merge.undo_merge(DATA_DIR, TITLE_MERGE_FILE, body.kind, body.artist, body.variant, body.canonical)
+    except (ValueError, DataLockTimeout) as e:
         return {"error": str(e)}
 
 
@@ -1416,7 +1496,7 @@ def ai_prompt(start: str | None = None, end: str | None = None):
 @app.get("/api/me")
 def me():
     """공유 이미지 머리글 등에 쓰는 Last.fm 사용자 이름 (없으면 null)."""
-    return {"username": os.environ.get("USERNAME")}
+    return {"username": lastfm_username()}
 
 
 @app.get("/api/report-card")
@@ -1426,7 +1506,7 @@ def report_card(period: str = "month", anchor: str | None = None):
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
     try:
-        return build_report_card(df, period, anchor, os.environ.get("USERNAME"))
+        return build_report_card(df, period, anchor, lastfm_username())
     except ValueError as e:
         return {"error": str(e)}
 

@@ -145,6 +145,10 @@ class CatalogIndex:
             self.by_artist_title[ka] = self.by_artist_title.get(ka, False) or has_catalog
             self.by_title[kt] = self.by_title.get(kt, False) or has_catalog
 
+    def knows(self, artist, track):
+        """라이브러리에 이 곡이 있는지 (아티스트+곡명, 없으면 곡명만으로)."""
+        return f"{_key(artist or '')}|{_key(track)}" in self.by_artist_title or _key(track) in self.by_title
+
     def is_noncatalog(self, artist, track):
         ka = f"{_key(artist or '')}|{_key(track)}"
         if ka in self.by_artist_title:
@@ -580,4 +584,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from csv_backup import data_lock
+    with data_lock():          # 다른 정리 작업·앱의 쓰기와 동시에 CSV 를 고치지 않게
+        main()

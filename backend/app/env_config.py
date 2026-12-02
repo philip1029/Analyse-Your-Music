@@ -36,6 +36,14 @@ def resolve_apple_dir(raw: str) -> Path | None:
     return None
 
 
+def lastfm_username() -> str | None:
+    """Last.fm 유저네임. .env 파일의 LASTFM_USERNAME(옛 이름 USERNAME)만 본다.
+    OS 환경 변수 USERNAME(Windows 로그인 이름 등)은 일부러 읽지 않는다 (다른 사람 기록을 받는 사고를 막기 위해)."""
+    values = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    name = values.get("LASTFM_USERNAME") or values.get("USERNAME") or os.environ.get("LASTFM_USERNAME") or ""
+    return name.strip() or None
+
+
 def get_config_status() -> dict:
     """
     API 키 자체는 돌려주지 않고(화면에 평문으로 남기지 않기 위해),
@@ -45,7 +53,7 @@ def get_config_status() -> dict:
     apple_dir = values.get("APPLE_ACTIVITY_DIR") or ""
     return {
         "has_api_key": bool(values.get("LASTFM_API_KEY")),
-        "username": values.get("USERNAME") or "",
+        "username": lastfm_username() or "",
         "apple_dir": apple_dir,
         "apple_files": _apple_files_in(Path(apple_dir)) if apple_dir and Path(apple_dir).is_dir() else {},
     }
@@ -75,8 +83,10 @@ def save_config(api_key: str | None, username: str | None, apple_dir: str | None
 
     if username and username.strip():
         value = username.strip()
-        set_key(str(ENV_PATH), "USERNAME", value)
-        os.environ["USERNAME"] = value
+        set_key(str(ENV_PATH), "LASTFM_USERNAME", value)
+        os.environ["LASTFM_USERNAME"] = value
+        if "USERNAME" in dotenv_values(ENV_PATH):
+            unset_key(str(ENV_PATH), "USERNAME")          # 옛 이름은 지운다 (OS 의 USERNAME 과 헷갈리지 않게)
 
     if apple_dir is not None:
         if resolved is not None:

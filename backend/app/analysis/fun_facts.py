@@ -14,11 +14,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from app import timeutil
+from app import rules, timeutil
 
 from app.analysis.keys import name_key
 
-WORDS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "fun_words.txt"
+WORDS_PATH = rules.path("fun_words.txt")        # data/rules/ (없으면 앱 안의 기본 목록)
 DEFAULT_WORDS = ["night", "love", "rain", "dream", "blue", "sun", "moon", "star", "heart", "summer", "home", "time", "black", "light",
                  "밤", "새벽", "사랑", "이별", "눈물", "바다", "하늘", "여름", "겨울", "꿈"]
 
@@ -53,7 +53,7 @@ _TOKEN = re.compile(r"[a-z']{3,}|[가-힣]{2,}|[ぁ-んァ-ヶ一-龥]{2,}")
 
 
 def load_words(path=WORDS_PATH) -> list[str]:
-    """config/fun_words.txt 의 단어 목록 (파일이 없거나 비어 있으면 기본 목록)."""
+    """data/rules/fun_words.txt 의 단어 목록 (파일이 없거나 비어 있으면 기본 목록)."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except OSError:

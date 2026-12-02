@@ -8,6 +8,8 @@ from pathlib import Path
 
 import requests
 
+from app import rules
+
 # Last.fm 은 2019년부터 아티스트 사진을 제공하지 않고 모든 아티스트에 같은 회색 기본 이미지만 돌려준다.
 # 그래서 아티스트 사진만 Deezer 공개 검색 API(키 불필요)에서 가져온다.
 SEARCH_URL = "https://api.deezer.com/search/artist"
@@ -15,7 +17,7 @@ CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "artist_im
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Deezer 에 다른 이름(영문 등)으로 등록된 아티스트: "내 데이터의 이름 -> Deezer 검색 이름"
-NAMES_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config" / "artist_photo_names.txt"
+NAMES_FILE = rules.path("artist_photo_names.txt")        # data/rules/ (사용자 규칙)
 
 # 못 찾은 결과도 캐시에 남기되, 이 기간이 지나면 다시 시도한다
 MISS_RETRY_SECONDS = 7 * 24 * 3600

@@ -5,6 +5,7 @@
 import contextlib
 import csv
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -137,7 +138,8 @@ class RenameEndToEndTest(unittest.TestCase):
 
     def run_script(self, d, *extra):
         argv = ["normalize_artists.py", "--data-dir", str(d), "--keep-separate", str(d / "none.txt"), "--manual-merge", str(d / "artist_merge.txt"), "--apply", "--json", *extra]
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(na, "CANONICAL_FILE", d / "artist_canonical.txt"), contextlib.redirect_stdout(io.StringIO()):
+        # canonical 파일은 기본으로 <data-dir>/artist_canonical.txt, 규칙 폴더는 임시 폴더 (진짜 data/rules 를 건드리지 않는다)
+        with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {"AYM_RULES_DIR": str(d / "rules")}), contextlib.redirect_stdout(io.StringIO()):
             na.main()
 
     def test_rename_to_new_name_then_new_scrobbles_follow_the_rule(self):

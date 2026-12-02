@@ -2,7 +2,7 @@
 앨범 발매연도 조회·캐시 (Music by decade 의 바탕). 규칙 기반이라 AI 없이 누구의 데이터에서나 같은 순서로 동작한다.
 
 연도 결정 순서 (앞에서 정해지면 멈춘다)
-  0. 수동 보정 config/album_years.txt ("아티스트 :: 앨범 -> 연도") — 항상 최우선, 읽을 때 바로 적용되어 조회가 필요 없다
+  0. 수동 보정 data/rules/album_years.txt ("아티스트 :: 앨범 -> 연도") — 항상 최우선, 읽을 때 바로 적용되어 조회가 필요 없다
   1. MusicBrainz release-group 검색: 앨범 제목이 같고 아티스트가 같거나 서로 포함되는 항목의 최초 발매일(재발매·리마스터가 아닌 원래 연도)
      - (2011 Remaster), (2022 Mix), (Deluxe Edition), - EP 같은 꼬리표를 뗀 제목으로도 다시 찾는다
      - 후보 연도가 둘 이상(같은 제목의 다른 앨범, 예: 셀프 타이틀)이면 Apple 연도가 그 안에 있을 때 그것을 쓰고,
@@ -29,13 +29,14 @@ from pathlib import Path
 
 import requests
 
+from app import rules
 from app.lastfm.durations import norm
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 MB_URL = "https://musicbrainz.org/ws/2/release-group/"
 USER_AGENT = "AnalyseYourMusic/0.2 (personal project; https://github.com/philip1029/Analyse-Your-Music)"
 CACHE_NAME = "album_years.json"
-OVERRIDES_PATH = ROOT / "config" / "album_years.txt"
+OVERRIDES_PATH = rules.path("album_years.txt")       # data/rules/ (사용자 규칙, 앱이 직접 쓴다)
 RETRY_UNKNOWN_DAYS = 30
 REQUEST_GAP = 1.1            # MusicBrainz 는 평균 초당 1회까지
 SEARCH_LIMIT = 10
@@ -78,7 +79,7 @@ def valid_year(value) -> int | None:
 # --------------------------------------------------------------------------- 수동 보정
 
 def load_overrides(path=OVERRIDES_PATH) -> dict[tuple[str, str], int]:
-    """config/album_years.txt: '아티스트 :: 앨범 -> 연도' (# 로 시작하는 줄과 빈 줄은 무시, 아티스트가 *이면 앨범 이름만으로 맞춤).
+    """data/rules/album_years.txt: '아티스트 :: 앨범 -> 연도' (# 로 시작하는 줄과 빈 줄은 무시, 아티스트가 *이면 앨범 이름만으로 맞춤).
     형식이 틀린 줄은 건너뛴다."""
     p = Path(path)
     out: dict[tuple[str, str], int] = {}
@@ -119,7 +120,7 @@ def _line_key(line: str):
 
 def set_override(artist: str, album: str, year, path=OVERRIDES_PATH) -> int | None:
     """
-    앨범 발매연도 수동 보정을 config/album_years.txt 에 저장한다 (화면의 연도 입력이 쓴다). year 가 None 이면 그 앨범의 보정을 지운다.
+    앨범 발매연도 수동 보정을 data/rules/album_years.txt 에 저장한다 (화면의 연도 입력이 쓴다). year 가 None 이면 그 앨범의 보정을 지운다.
     같은 앨범의 기존 줄은 교체하고 설명·다른 줄은 그대로 둔다. 연도나 이름이 잘못되면 ValueError (아무것도 쓰지 않는다).
     """
     artist, album = (artist or "").strip(), (album or "").strip()

@@ -1,7 +1,7 @@
 """
 같은 사람인데 이름이 다른 아티스트(예: 검정치마 / The Black Skirts)를 직접 합치는 기능의 데이터 처리.
 
-합치는 규칙은 config/artist_merge.txt 에 "변형 -> 통일 이름" 한 줄로 남고, scripts/normalize_artists.py 가
+합치는 규칙은 data/rules/artist_merge.txt 에 "변형 -> 통일 이름" 한 줄로 남고, scripts/normalize_artists.py 가
 백업(.bak_artistnorm_*)과 변경 기록(data/artist_normalize_log.csv)을 남기며 data CSV 에 반영한다.
 통일 이름은 Last.fm 이 쓰는 표기(L 행이 더 많은 쪽)를 기본으로 권한다. 규칙 기반이라 AI 없이 같은 결과가 나온다.
 """
@@ -81,6 +81,7 @@ def add_rule(path: Path, variant: str, canonical: str) -> str | None:
     text = before if before is not None else "# 직접 합치는 아티스트: 변형 -> 통일 이름 (한 줄에 하나)\n"
     if text and not text.endswith("\n"):
         text += "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)               # data/rules/ 가 아직 없을 수 있다
     path.write_text(text + f"{variant.strip()} -> {canonical.strip()}\n", encoding="utf-8")
     return before
 

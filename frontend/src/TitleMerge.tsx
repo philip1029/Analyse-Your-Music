@@ -5,7 +5,7 @@ import { BASE_URL } from "./config";
 import { CAT } from "./theme";
 
 // 같은 앨범/곡인데 제목이 다르게 적힌 항목(예: Romance / 로맨스)을 한 아티스트 안에서 합치는 화면.
-// 통일 표기는 Last.fm 이 쓰는 표기(L 행이 많은 쪽)를 권한다. 규칙(config/title_merge.txt)이 남아서 새로고침 때도 자동 적용되고, 되돌릴 수 있다.
+// 통일 표기는 Last.fm 이 쓰는 표기(L 행이 많은 쪽)를 권한다. 규칙(data/rules/title_merge.txt)이 남아서 새로고침 때도 자동 적용되고, 되돌릴 수 있다.
 
 type Kind = "album" | "track";
 type Title = { title: string; A: number; L: number; total: number };

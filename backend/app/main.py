@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -53,12 +54,20 @@ from app.analysis import favorites
 from app.analysis.fun_facts import build_facts
 from app.env_config import get_config_status, lastfm_username, listenbrainz_configured, save_config, validate_listenbrainz_token
 from app.data_file import DataFileError, find_scrobble_csv
-from app import security, timeutil
+from app import rules, security, timeutil
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 timeutil.tz()      # .env 의 TIMEZONE 이 잘못됐으면 여기서 이유를 알리고 멈춘다 (오타를 조용히 넘기지 않는다)
 
-app = FastAPI()
+@contextlib.asynccontextmanager
+async def _lifespan(_app):
+    """서버가 켜질 때 한 번: 없는 규칙 파일을 data/rules/ 에 만든다 (옛 config/ 의 파일은 옮기고, 없으면 형식 설명을 복사)."""
+    rules.migrate()
+    rules.migrate_generated(DATA_DIR)
+    yield
+
+
+app = FastAPI(lifespan=_lifespan)
 
 
 @app.exception_handler(DataFileError)
@@ -324,7 +333,7 @@ class AlbumYearBody(BaseModel):
 
 @app.post("/api/album-years/override")
 def album_years_override(body: AlbumYearBody):
-    """앨범 발매연도를 직접 정한다 (config/album_years.txt 에 저장, 자동 조회보다 항상 우선). year 가 없으면 그 보정을 지운다."""
+    """앨범 발매연도를 직접 정한다 (data/rules/album_years.txt 에 저장, 자동 조회보다 항상 우선). year 가 없으면 그 보정을 지운다."""
     try:
         album_years.set_override(body.artist, body.album, body.year)
     except ValueError as e:
@@ -768,7 +777,7 @@ def _refresh_scrobbles():
     except Exception as e:  # noqa: BLE001
         preprocess = {"error": str(e)}
 
-    # 아티스트 표기도 통일한다 (대소문자·띄어쓰기 차이 + config/artist_merge.txt 의 직접 병합 목록). 바꿀 행이 없으면 아무것도 쓰지 않는다.
+    # 아티스트 표기도 통일한다 (대소문자·띄어쓰기 차이 + data/rules/artist_merge.txt 의 직접 병합 목록). 바꿀 행이 없으면 아무것도 쓰지 않는다.
     refresh_progress.begin("artists")
     artists_norm = None
     art_script = script_path.with_name("normalize_artists.py")
@@ -981,7 +990,7 @@ def artist_fill(body: ArtistFillBody):
         return {"error": str(e)}
 
 
-ARTIST_MERGE_FILE = Path(__file__).resolve().parent.parent.parent / "config" / "artist_merge.txt"
+ARTIST_MERGE_FILE = rules.path("artist_merge.txt")        # data/rules/ (사용자 규칙, 병합 화면이 직접 쓴다)
 
 
 @app.get("/api/artist-merge/preview")
@@ -1014,7 +1023,7 @@ class ArtistMergeBody(BaseModel):
 
 @app.post("/api/artist-merge")
 def artist_merge_apply(body: ArtistMergeBody):
-    """variant 아티스트의 모든 기록을 canonical 로 합친다. 규칙을 config/artist_merge.txt 에 남기고 normalize_artists.py 로 반영한다(백업·기록 포함)."""
+    """variant 아티스트의 모든 기록을 canonical 로 합친다. 규칙을 data/rules/artist_merge.txt 에 남기고 normalize_artists.py 로 반영한다(백업·기록 포함)."""
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
@@ -1044,12 +1053,12 @@ def artist_merge_undo(body: ArtistMergeBody):
     """합치기를 되돌린다: 규칙을 지우고 그때 이름이 바뀐 행을 원래 이름으로 복원한다(백업·변경 기록 포함)."""
     try:
         with data_lock(DATA_DIR, timeout=10):
-            return artist_merge.undo_merge(DATA_DIR, ARTIST_MERGE_FILE, ARTIST_MERGE_FILE.with_name("artist_canonical.txt"), body.variant, body.canonical)
+            return artist_merge.undo_merge(DATA_DIR, ARTIST_MERGE_FILE, DATA_DIR / "artist_canonical.txt", body.variant, body.canonical)
     except (ValueError, DataLockTimeout) as e:
         return {"error": str(e)}
 
 
-TITLE_MERGE_FILE = Path(__file__).resolve().parent.parent.parent / "config" / "title_merge.txt"
+TITLE_MERGE_FILE = rules.path("title_merge.txt")        # data/rules/ (사용자 규칙, 병합 화면이 직접 쓴다)
 
 
 @app.get("/api/title-merge/titles")
@@ -1091,7 +1100,7 @@ class TitleMergeBody(BaseModel):
 
 @app.post("/api/title-merge")
 def title_merge_apply(body: TitleMergeBody):
-    """한 아티스트 안에서 variant 제목의 모든 기록을 canonical 로 합친다. 규칙을 config/title_merge.txt 에 남기고 normalize_titles.py 로 반영한다(백업·기록 포함)."""
+    """한 아티스트 안에서 variant 제목의 모든 기록을 canonical 로 합친다. 규칙을 data/rules/title_merge.txt 에 남기고 normalize_titles.py 로 반영한다(백업·기록 포함)."""
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}

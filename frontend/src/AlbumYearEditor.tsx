@@ -4,7 +4,7 @@ import { LINE } from "./RankRow";
 import { RymLink } from "./RymLink";
 import { CAT, MUTED } from "./theme";
 
-// 연대별 음악의 발매연도를 직접 입력·수정하는 패널. 저장하면 config/album_years.txt 에 적히고 자동 조회보다 항상 우선한다.
+// 연대별 음악의 발매연도를 직접 입력·수정하는 패널. 저장하면 data/rules/album_years.txt 에 적히고 자동 조회보다 항상 우선한다.
 
 type Item = { artist: string; album: string; plays: number; year: number | null; src: string | null; manual: boolean; ambiguous: boolean; checked: boolean };
 type Page = { error?: string; total: number; items: Item[] };
@@ -155,7 +155,7 @@ export function AlbumYearEditor({ onChanged }: { onChanged: () => void }) {
         />
       </div>
       <p style={{ color: MUTED, fontSize: "0.8rem", margin: "0.5rem 0" }}>
-        4자리 연도를 입력하고 저장(Enter)하면 <code>config/album_years.txt</code> 에 적히고, 자동 조회보다 항상 우선합니다. 재생 많은 순으로 보여 줍니다.
+        4자리 연도를 입력하고 저장(Enter)하면 <code>data/rules/album_years.txt</code> 에 적히고, 자동 조회보다 항상 우선합니다. 재생 많은 순으로 보여 줍니다.
       </p>
       {error && <p style={{ color: "#e07070" }}>{error}</p>}
       <ul style={{ margin: 0, padding: 0 }}>

@@ -3,7 +3,7 @@
 fill_album_years.py
 
 내 라이브러리의 모든 앨범의 발매연도를 찾아 data/album_years.json 에 저장한다 (Music by decade 의 바탕).
-조회 순서·규칙은 backend/app/album_years.py 의 설명을 볼 것 (수동 보정 config/album_years.txt -> MusicBrainz -> Apple 내보내기).
+조회 순서·규칙은 backend/app/album_years.py 의 설명을 볼 것 (수동 보정 data/rules/album_years.txt -> MusicBrainz -> Apple 내보내기).
 
   - 많이 들은 앨범부터 처리하고, 중간에 멈춰도(Ctrl-C) 지금까지의 결과는 저장된다. 다시 실행하면 이어서 한다.
   - 이미 찾은 앨범은 다시 조회하지 않는다. 못 찾은 앨범은 30일 뒤에 다시 시도한다 (--retry-unknown 이면 바로).

@@ -1,7 +1,7 @@
 """
 같은 앨범/곡인데 제목이 다르게 적힌 항목(예: Romance / 로맨스)을 아티스트 안에서 직접 합치는 기능의 데이터 처리.
 
-규칙은 config/title_merge.txt 에 "곡|앨범 :: 아티스트 :: 변형 -> 통일 표기" 한 줄로 남고, scripts/normalize_titles.py 가
+규칙은 data/rules/title_merge.txt 에 "곡|앨범 :: 아티스트 :: 변형 -> 통일 표기" 한 줄로 남고, scripts/normalize_titles.py 가
 백업(.bak_titlenorm_*)과 변경 기록(data/title_normalize_log.csv)을 남기며 data CSV 에 반영한다. 새로고침 때도 같은 규칙이 적용된다.
 통일 표기는 Last.fm 이 쓰는 표기(L 행이 더 많은 쪽)를 기본으로 권한다. 규칙 기반이라 AI 없이 같은 결과가 나온다.
 """
@@ -76,6 +76,7 @@ def add_rule(path: Path, kind: str, artist: str, variant: str, canonical: str) -
     text = before if before is not None else "# 직접 합치는 곡/앨범 제목: 곡|앨범 :: 아티스트 :: 변형 -> 통일 표기 (한 줄에 하나)\n"
     if text and not text.endswith("\n"):
         text += "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)               # data/rules/ 가 아직 없을 수 있다
     path.write_text(text + _line(kind, artist.strip(), variant.strip(), canonical.strip()) + "\n", encoding="utf-8")
     return before
 

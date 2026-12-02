@@ -10,7 +10,7 @@
                challenge_max_ratio 배 이하, 들은 날 challenge_max_days 일 이하). 좋아하는 아티스트일수록, 격차가 클수록 점수가 높다.
 
 점수 순 상위 pool 개 중에서 점수를 가중치로 per_category 개를 뽑는다 (날짜 + salt 로 시드를 고정한 의사 난수라, 하루 동안은 그대로이고 salt 를 올리면 "다시 뽑기").
-한 앨범은 한 기준에서만 나온다. 기준값은 config/recommend.txt (`키 = 값`, # 주석) 로 바꿀 수 있고, 없거나 잘못된 값이면 기본값을 쓴다.
+한 앨범은 한 기준에서만 나온다. 기준값은 data/rules/recommend.txt (`키 = 값`, # 주석) 로 바꿀 수 있고, 없거나 잘못된 값이면 기본값을 쓴다.
 """
 
 import hashlib
@@ -20,11 +20,11 @@ import re
 from pathlib import Path
 
 import pandas as pd
-from app import timeutil
+from app import rules, timeutil
 
 from app.analysis.keys import name_key, resolve_all
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "recommend.txt"
+CONFIG_PATH = rules.path("recommend.txt")        # data/rules/ (없으면 위 DEFAULTS)
 
 DEFAULTS: dict[str, float] = {
     "dormant_days": 150,
@@ -51,7 +51,7 @@ _SINGLE = re.compile(r"[-–—(]\s*single\)?\s*$", re.IGNORECASE)
 
 
 def load_config(path: Path | None = None) -> dict[str, float]:
-    """기본값 위에 config/recommend.txt 의 `키 = 값` 을 덮어쓴다. 모르는 키·숫자가 아닌 값·음수는 무시한다."""
+    """기본값 위에 data/rules/recommend.txt 의 `키 = 값` 을 덮어쓴다. 모르는 키·숫자가 아닌 값·음수는 무시한다."""
     cfg = dict(DEFAULTS)
     try:
         text = Path(path or CONFIG_PATH).read_text(encoding="utf-8-sig")

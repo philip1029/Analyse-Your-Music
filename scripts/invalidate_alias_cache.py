@@ -2,7 +2,7 @@
 """
 invalidate_alias_cache.py
 
-config/artist_aliases.txt 에 등록된 아티스트(원본 이름·교체 이름 둘 다)의 태그(장르) 캐시를 지워서 다시 받게 한다.
+data/rules/artist_aliases.txt 에 등록된 아티스트(원본 이름·교체 이름 둘 다)의 태그(장르) 캐시를 지워서 다시 받게 한다.
 별칭 파일을 고친 뒤에, 옛 이름으로 받아 둔 태그가 남아 있을 때 쓴다 (예전에는 데이터 구역의 버튼이었다).
 
   - 기본은 dry-run: 지울 파일만 보여 준다. 실제로 지우려면 --apply.

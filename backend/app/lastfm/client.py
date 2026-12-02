@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 import requests
 
+from app import rules
+
 BASE_URL = "http://ws.audioscrobbler.com/2.0/"
 TRANSIENT_ERROR_CODES = {8, 11, 16, 29}     # 일시적 오류/서비스 오류/요청 한도: 캐시하면 안 된다
 UNAVAILABLE_CODES = {10, 26, 33}            # 잘못된 키 / 정지된 키 / Pro 필요(2026-12-01~): 태그가 없는 게 아니다. MusicBrainz 로 넘어간다
@@ -36,12 +38,12 @@ def _slugify(artist_name: str) -> str:
 
     return slug
 
-ALIAS_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config" / "artist_aliases.txt"
+ALIAS_FILE = rules.path("artist_aliases.txt")        # data/rules/ (사용자 규칙)
 
 
 def load_artist_aliases() -> dict[str, str]:
     """
-    config/artist_aliases.txt를 읽어서 {원본이름: 교체이름} 딕셔너리로 반환.
+    data/rules/artist_aliases.txt를 읽어서 {원본이름: 교체이름} 딕셔너리로 반환.
     파일이 없거나 형식이 안 맞는 줄은 무시한다.
     """
     aliases: dict[str, str] = {}

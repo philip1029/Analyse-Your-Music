@@ -5,7 +5,7 @@ import { Num, Skeleton, stagger, Reveal } from "./motion";
 import { LINE } from "./RankRow";
 import { CAT, MUTED, SCROBBLE_COLOR, catPill } from "./theme";
 
-// Music by decade: 들은 앨범의 발매 연대별 분포. 연도는 MusicBrainz 우선 · Apple 보조 · config/album_years.txt 수동 보정으로 채운다.
+// Music by decade: 들은 앨범의 발매 연대별 분포. 연도는 MusicBrainz 우선 · Apple 보조 · data/rules/album_years.txt 수동 보정으로 채운다.
 
 type Top = { artist: string; album: string; year: number; plays: number };
 type Decade = { decade: number; label: string; plays: number; albums: number; artists: number; top: Top[] };

@@ -13,7 +13,7 @@ Apple 기록(A)과 Last.fm 기록(L)이 같은 곡/앨범 제목을 대소문자
     구두점·괄호·feat. 는 지우지 않으므로 "Intro"와 "Intro (Live)" 같은 다른 제목은 합치지 않는다.
   - 통일 표기: 묶음 안에서 L 행에 가장 많이 쓰인 표기 (동률이면 전체 행 수, 그다음 사전순).
     L 행이 하나도 없는 묶음은 Last.fm 표기를 알 수 없으므로 건드리지 않는다.
-  - config/title_merge.txt 에 "곡|앨범 :: 아티스트 :: 변형 -> 통일 표기" 로 적은 제목은 철자 규칙과 상관없이 직접 합친다
+  - data/rules/title_merge.txt 에 "곡|앨범 :: 아티스트 :: 변형 -> 통일 표기" 로 적은 제목은 철자 규칙과 상관없이 직접 합친다
     (예: 같은 앨범의 한글·영문 표기. 앱의 "앨범·곡 병합" 화면이 이 파일을 쓴다). 통일 표기는 Last.fm 이 쓰는 표기로 적는다.
   - source 열은 바꾸지 않는다. 기본은 dry-run, --apply 를 주면 백업(.bak_titlenorm_*)을 만들고
     data/title_normalize_log.csv 에 바뀐 행을 남긴다. 제거 기록(preprocess_removed.csv)의 제목도 같은
@@ -38,6 +38,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
+from app import rules  # noqa: E402  (규칙 파일의 위치: data/rules/)
 import preprocess as pp  # noqa: E402  (read_csv / write_csv_atomic 재사용)
 from csv_backup import make_backup  # noqa: E402
 from normalize_artists import simple_key  # noqa: E402
@@ -45,7 +47,7 @@ from sources import baseline_count  # noqa: E402
 
 FIELDS = ("track", "album")
 LOG_FIELDS = ["uts", "utc_time", "artist", "source", "field", "old_title", "new_title", "rule", "changed_at", "track"]
-MANUAL_MERGE_FILE = Path(__file__).resolve().parent.parent / "config" / "title_merge.txt"
+MANUAL_MERGE_FILE = rules.path("title_merge.txt")        # 사용자 규칙 (data/rules/)
 KIND_TO_FIELD = {"track": "track", "album": "album", "곡": "track", "앨범": "album"}
 
 
@@ -115,6 +117,7 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--json", action="store_true", help="결과를 JSON 한 줄로만 출력")
     args = ap.parse_args()
+    rules.migrate()                                           # 없는 규칙 파일 준비 (옛 config/ 의 규칙은 data/rules/ 로 옮긴다)
 
     csv_path = pp.find_data_csv(args.data_dir)
     if not csv_path:

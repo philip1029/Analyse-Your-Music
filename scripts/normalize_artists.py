@@ -12,11 +12,11 @@ Apple 기록(A)과 Last.fm 기록(L)이 같은 아티스트를 대소문자·띄
     바꾸지 않으므로 "OutKast"와 "Outkast featuring ..." 같은 이름이나 공동 크레딧은 합치지 않는다.
   - 통일 이름: 묶음 안에서 L 행에 가장 많이 쓰인 표기 (동률이면 전체 행 수, 그다음 사전순).
     L 행이 하나도 없는 묶음은 Last.fm 표기를 알 수 없으므로 건드리지 않는다.
-  - config/artist_keep_separate.txt 에 적힌 이름은 합치기에서 제외한다 (이름 변경도, 통일 이름 후보도 아님).
-  - config/artist_merge.txt 에 "변형 -> 통일 이름"으로 적은 이름은 철자 규칙과 상관없이 수동으로 합친다
+  - data/rules/artist_keep_separate.txt 에 적힌 이름은 합치기에서 제외한다 (이름 변경도, 통일 이름 후보도 아님).
+  - data/rules/artist_merge.txt 에 "변형 -> 통일 이름"으로 적은 이름은 철자 규칙과 상관없이 수동으로 합친다
     (예: 같은 아티스트의 한글·영문 표기). 통일 이름은 Last.fm 이 쓰는 표기로 적는다.
   - source 열은 바꾸지 않는다. 기본은 dry-run, --apply 를 주면 백업(.bak_artistnorm_*)을 만들고
-    data/artist_normalize_log.csv 에 바뀐 행을 남기며 config/artist_canonical.txt(변형 -> 통일 이름)를
+    data/artist_normalize_log.csv 에 바뀐 행을 남기며 data/artist_canonical.txt(변형 -> 통일 이름)를
     갱신한다. 제거 기록(preprocess_removed.csv)의 artist 도 같은 규칙으로 맞춘다.
 
 사용법
@@ -37,14 +37,16 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
+from app import rules  # noqa: E402  (규칙 파일의 위치: data/rules/)
 import preprocess as pp  # noqa: E402  (read_csv / write_csv_atomic 재사용)
 from csv_backup import make_backup  # noqa: E402
 from sources import baseline_count  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
-KEEP_SEPARATE_FILE = ROOT / "config" / "artist_keep_separate.txt"
-CANONICAL_FILE = ROOT / "config" / "artist_canonical.txt"
-MANUAL_MERGE_FILE = ROOT / "config" / "artist_merge.txt"
+KEEP_SEPARATE_FILE = rules.path("artist_keep_separate.txt")     # 사용자 규칙 (data/rules/)
+MANUAL_MERGE_FILE = rules.path("artist_merge.txt")              # 사용자 규칙 (data/rules/)
+CANONICAL_NAME = "artist_canonical.txt"                         # 이 스크립트가 만드는 결과: 처리하는 data 폴더에 둔다
 LOG_FIELDS = ["uts", "utc_time", "track", "source", "old_artist", "new_artist", "rule", "changed_at"]
 
 
@@ -124,12 +126,16 @@ def main():
     ap.add_argument("--data-dir", default=str(pp.DEFAULT_DATA_DIR))
     ap.add_argument("--keep-separate", default=str(KEEP_SEPARATE_FILE))
     ap.add_argument("--manual-merge", default=str(MANUAL_MERGE_FILE))
-    ap.add_argument("--canonical-file", default=str(CANONICAL_FILE), help="적용한 변형 -> 통일 이름을 기록할 파일")
+    ap.add_argument("--canonical-file", default=None, help="적용한 변형 -> 통일 이름을 기록할 파일 (기본: <data-dir>/artist_canonical.txt)")
     ap.add_argument("--allow-new", action="append", default=[], metavar="NAME",
                     help="데이터에 없는 새 이름도 통일 이름으로 허용 (이름 바꾸기). 여러 번 줄 수 있다")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--json", action="store_true", help="마지막 줄에 결과를 JSON 한 줄로도 출력 (앱이 읽는 용도)")
     args = ap.parse_args()
+    rules.migrate()                                           # 없는 규칙 파일 준비 (옛 config/ 의 규칙은 data/rules/ 로 옮긴다)
+    rules.migrate_generated(args.data_dir)
+    if not args.canonical_file:
+        args.canonical_file = str(Path(args.data_dir) / CANONICAL_NAME)
 
     def result(**kw):
         if args.json:
@@ -219,7 +225,7 @@ def main():
                 v, c = line.split("->", 1)
                 merged[v.strip()] = c.strip()
     merged.update(mapping)
-    lines = ["# normalize_artists.py 가 만든 목록: 변형 -> Last.fm 표기 (대소문자·띄어쓰기 규칙 + config/artist_merge.txt 수동 목록)"]
+    lines = ["# normalize_artists.py 가 만든 목록: 변형 -> Last.fm 표기 (대소문자·띄어쓰기 규칙 + data/rules/artist_merge.txt 수동 목록)"]
     lines += [f"{v} -> {c}" for v, c in sorted(merged.items())]
     canonical_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"  반영 완료: {len(new_log)}행 (백업: {backup.name}, 기록: {log_path.name}, 설정: {canonical_file.name}, "

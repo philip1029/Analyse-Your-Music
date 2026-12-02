@@ -6,7 +6,7 @@ import { CAT, catPill } from "./theme";
 // 같은 사람인데 이름이 다른 아티스트(예: 검정치마 / The Black Skirts)를 하나로 합치거나, 아티스트 이름을 다른 이름으로 바꾸는 화면 (Library 의 "아티스트 병합").
 // "이름 바꾸기"는 같은 규칙·백업·되돌리기 장치를 쓰되, 바꿀 이름이 기록에 없는 새 이름이어도 된다 (합치기는 오타를 막으려고 기록에 있는 이름만 받는다).
 // 통일 이름은 Last.fm 이 쓰는 표기(L 행이 많은 쪽)를 권한다. 합치면 data CSV 를 백업하고 변경 기록을 남기며,
-// 규칙(config/artist_merge.txt)이 남아서 이후 새로고침 때 같은 이름의 새 기록도 자동으로 합쳐진다.
+// 규칙(data/rules/artist_merge.txt)이 남아서 이후 새로고침 때 같은 이름의 새 기록도 자동으로 합쳐진다.
 
 type Stats = { name: string; A: number; L: number; total: number };
 type Preview = { variant: Stats; canonical: Stats; suggest_swap: boolean; collisions: number; error: string | null; rename?: boolean };

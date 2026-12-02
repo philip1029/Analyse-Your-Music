@@ -3,6 +3,7 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,8 @@ class CliTest(unittest.TestCase):
     """최신 스크롭 불러오기 버튼이 부르는 형태(--apply --json)를 임시 data 폴더로 확인한다."""
 
     def run_cli(self, d, *flags):
-        out = subprocess.run([sys.executable, str(SCRIPT), "--data-dir", d, *flags], capture_output=True, text=True, timeout=60)
+        env = {**os.environ, "AYM_RULES_DIR": str(Path(d) / "rules")}              # 규칙 폴더도 임시 폴더 (진짜 data/rules 의 내 규칙이 섞이지 않게)
+        out = subprocess.run([sys.executable, str(SCRIPT), "--data-dir", d, *flags], capture_output=True, text=True, timeout=60, env=env)
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout
 

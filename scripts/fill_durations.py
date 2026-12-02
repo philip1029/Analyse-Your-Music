@@ -3,7 +3,8 @@
 fill_durations.py
 
 내 라이브러리의 모든 곡(아티스트+곡명)의 길이를 찾아 data/track_durations.json 에 저장한다.
-조회 순서·규칙은 backend/app/lastfm/durations.py 의 설명을 볼 것 (Apple 내보내기 -> Last.fm -> 꼬리표 제거 -> Last.fm 검색 -> Apple 곡명만).
+조회 순서·규칙은 backend/app/lastfm/durations.py 의 설명을 볼 것
+(Apple 내보내기 -> Last.fm(키가 있고 쓸 수 있을 때) -> MusicBrainz -> Apple 곡명만). Last.fm 키가 없어도 동작한다.
 
   - 많이 들은 곡부터 처리하고, 중간에 멈춰도(Ctrl-C) 지금까지의 결과는 저장된다. 다시 실행하면 이어서 한다.
   - 이미 찾은 곡은 다시 조회하지 않는다. 못 찾은 곡은 30일 뒤에 다시 시도한다 (--retry-unknown 이면 바로).
@@ -93,19 +94,19 @@ def main():
         return
     if args.dry_run:
         offline = sum(1 for a, t, _ in todo if apple and apple.get_pair(a, t))
-        say(f"(dry-run) 조회 대상 중 Apple 내보내기(아티스트+곡명 일치)만으로 채울 수 있는 곡 {offline}개. 나머지 {len(todo) - offline}개는 Last.fm 호출(곡당 1~3회).")
+        say(f"(dry-run) 조회 대상 중 Apple 내보내기(아티스트+곡명 일치)만으로 채울 수 있는 곡 {offline}개. 나머지 {len(todo) - offline}개는 Last.fm·MusicBrainz 조회(곡당 1~3회).")
         return
 
+    from app.musicbrainz import MusicBrainz
     api_key = load_env_key()
-    if not api_key:
-        raise SystemExit("LASTFM_API_KEY 가 없습니다 (.env 또는 환경변수).")
     if args.limit:
         todo = todo[: args.limit]
-    client = dur.LastFmClient(api_key)
+    client = dur.LastFmClient(api_key) if api_key else None        # 없으면 MusicBrainz 만
+    mb = MusicBrainz()
     found = unknown = skipped = 0
     try:
         for i, (artist, track, n) in enumerate(todo, 1):
-            res = dur.resolve_duration(artist, track, client, apple, use_search=not args.no_search)
+            res = dur.resolve_duration(artist, track, client, apple, use_search=not args.no_search, mb=mb)
             if res is None:
                 skipped += 1                      # 일시적 오류: 저장하지 않고 다음에 다시
             else:
@@ -113,7 +114,8 @@ def main():
                 found, unknown = (found + 1, unknown) if res["sec"] else (found, unknown + 1)
             if i % 100 == 0:
                 dur.save_cache(cache_path, cache)
-                say(f"  {i}/{len(todo)} — 찾음 {found}, 못 찾음 {unknown}, 오류로 보류 {skipped} (Last.fm 호출 {client.calls})", flush=True)
+                say(f"  {i}/{len(todo)} — 찾음 {found}, 못 찾음 {unknown}, 오류로 보류 {skipped} "
+                    f"(Last.fm 호출 {client.calls if client else 0}, MusicBrainz 호출 {mb.calls})", flush=True)
     except KeyboardInterrupt:
         say("\n중단합니다. 지금까지의 결과를 저장합니다.")
     dur.save_cache(cache_path, cache)

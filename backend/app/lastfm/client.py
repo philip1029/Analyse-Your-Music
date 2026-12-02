@@ -7,6 +7,11 @@ import requests
 
 BASE_URL = "http://ws.audioscrobbler.com/2.0/"
 TRANSIENT_ERROR_CODES = {8, 11, 16, 29}     # 일시적 오류/서비스 오류/요청 한도: 캐시하면 안 된다
+UNAVAILABLE_CODES = {10, 26, 33}            # 잘못된 키 / 정지된 키 / Pro 필요(2026-12-01~): 태그가 없는 게 아니다. MusicBrainz 로 넘어간다
+LASTFM_PAUSE = 3600                         # 위 오류를 받으면 이 시간 동안 Last.fm 을 부르지 않는다
+# 이 시각 전에 저장된 "태그 없음"(빈 목록)은 Last.fm 만 물어본 결과다. MusicBrainz 로 한 번 더 찾아본다 (2026-12-02 21:00 KST).
+MB_FALLBACK_SINCE = 1796212800
+_lastfm_paused_until = [0.0]
 CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "artists"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -16,7 +21,10 @@ def _slugify(artist_name: str) -> str:
     import hashlib
     slug = artist_name.lower().strip()
     slug = re.sub(r"[^a-z0-9가-힣]+", "_", slug)
-    slug = slug.strip("_") or "unknown"
+    slug = slug.strip("_")
+    if not slug:
+        # 일본어·중국어처럼 남는 글자가 없는 이름: 예전에는 모두 "unknown" 한 파일을 같이 써서 서로의 태그가 섞였다
+        slug = "n_" + hashlib.sha1(artist_name.strip().encode("utf-8")).hexdigest()[:16]
 
     # app/analysis/taste.py의 _slugify와 동일한 규칙: 공동 크레딧 등으로 이름이 아주
     # 길면 파일명이 파일시스템 한도를 넘으므로 잘라내고 해시를 붙인다. 두 곳의 규칙이
@@ -59,18 +67,58 @@ def resolve_artist_name(artist_name: str) -> str:
     aliases = load_artist_aliases()
     return aliases.get(artist_name, artist_name)
 
-def get_artist_top_tags(artist_name: str, api_key: str) -> list[dict]:
+def _cache_path(artist_name: str) -> Path:
+    return CACHE_DIR / f"{_slugify(resolve_artist_name(artist_name))}.json"
+
+
+def needs_fetch(artist_name: str) -> bool:
+    """태그를 (다시) 찾아볼 아티스트인지: 캐시가 없거나, MusicBrainz 지원 전에 저장된 "태그 없음"."""
+    path = _cache_path(artist_name)
+    if not path.exists():
+        return True
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) == [] and path.stat().st_mtime < MB_FALLBACK_SINCE
+    except (OSError, ValueError):
+        return True
+
+
+def _write_cache(path: Path, tags: list[dict]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(tags, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _musicbrainz_tags(name: str, path: Path, mb=None) -> list[dict]:
+    """MusicBrainz 의 장르(없으면 태그)를 Last.fm 과 같은 0~100 척도로. 일시적 오류면 캐시하지 않는다."""
+    from app.musicbrainz import MusicBrainz
+    st, tags = (mb or MusicBrainz()).artist_tags(name)
+    if st == "error":
+        return []
+    _write_cache(path, tags)
+    return tags
+
+
+def get_artist_top_tags(artist_name: str, api_key: str | None = None, mb=None) -> list[dict]:
     """
-    아티스트의 top tags를 가져온다.
-    캐시에 있으면 캐시에서, 없으면 API 호출 후 캐시에 저장한다.
-    반환 형식: [{"name": "shoegaze", "count": 100}, ...]
+    아티스트의 top tags를 가져온다. 캐시 → Last.fm(키가 있고 쓸 수 있을 때) → MusicBrainz 순.
+    반환 형식: [{"name": "shoegaze", "count": 100}, ...] (count 는 0~100)
+    Last.fm 이 Pro 필요·잘못된 키로 거절하면 "태그 없음"으로 저장하지 않고 MusicBrainz 로 넘어간다.
     """
     resolved_name = resolve_artist_name(artist_name)
     cache_path = CACHE_DIR / f"{_slugify(resolved_name)}.json"
 
     if cache_path.exists():
-        with open(cache_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+        except (OSError, ValueError):
+            cached = None
+        if cached or (cached == [] and cache_path.stat().st_mtime >= MB_FALLBACK_SINCE):
+            return cached
+        return _musicbrainz_tags(resolved_name, cache_path, mb)     # 예전 Last.fm "태그 없음" → 한 번 더
+
+    if not api_key or time.time() < _lastfm_paused_until[0]:
+        return _musicbrainz_tags(resolved_name, cache_path, mb)
 
     params = {
         "method": "artist.gettoptags",
@@ -85,10 +133,13 @@ def get_artist_top_tags(artist_name: str, api_key: str) -> list[dict]:
     except Exception:
         return []                                   # 네트워크 오류는 캐시하지 않는다 (다음에 다시 시도)
 
-    # 요청 한도 초과·서비스 오류 같은 일시적 오류도 캐시하지 않는다. 6(아티스트를 못 찾음)만 "태그 없음"으로 캐시한다.
+    # 요청 한도 초과·서비스 오류 같은 일시적 오류도 캐시하지 않는다.
     if data.get("error") in TRANSIENT_ERROR_CODES:
         time.sleep(1.0)
         return []
+    if data.get("error") in UNAVAILABLE_CODES:
+        _lastfm_paused_until[0] = time.time() + LASTFM_PAUSE
+        return _musicbrainz_tags(resolved_name, cache_path, mb)
 
     tags = data.get("toptags", {}).get("tag", [])
     cleaned_tags = [
@@ -96,11 +147,10 @@ def get_artist_top_tags(artist_name: str, api_key: str) -> list[dict]:
         for t in tags
         if t.get("name")
     ]
-
-    with open(cache_path, "w", encoding="utf-8") as f:
-        json.dump(cleaned_tags, f, ensure_ascii=False, indent=2)
-
     time.sleep(0.2)
+    if not cleaned_tags:                         # Last.fm 에 태그가 없으면 MusicBrainz 에서 한 번 더 찾는다
+        return _musicbrainz_tags(resolved_name, cache_path, mb)
+    _write_cache(cache_path, cleaned_tags)
     return cleaned_tags
 
 def invalidate_aliased_cache() -> list[str]:

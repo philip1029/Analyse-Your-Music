@@ -68,13 +68,13 @@ class MetaProgressTest(unittest.TestCase):
         keys = [k for k, _, _ in STEPS]
         meta_keys = [k for k, _, _ in META_STEPS]
         self.assertEqual(keys, ["fetch", "preprocess", "artists", "titles", "doubles"])      # 화면이 기다리는 묶음에는 부가 정보가 없다
-        self.assertEqual(meta_keys, ["durations", "tags", "years"])
+        self.assertEqual(meta_keys, ["lbmeta", "durations", "tags", "years"])
         self.assertFalse(set(keys) & set(meta_keys))
 
     def test_meta_steps_increase_to_100(self):
         p = RefreshProgress(META_STEPS)
         self.assertTrue(p.start())
-        self.assertEqual(p.snapshot()["steps"], 3)
+        self.assertEqual(p.snapshot()["steps"], len(META_STEPS))
         last = -1.0
         for key, _, _ in META_STEPS:
             p.begin(key)

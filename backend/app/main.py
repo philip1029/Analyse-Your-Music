@@ -533,9 +533,7 @@ def taste_artists(
     start: str | None = None,
     end: str | None = None,
 ):
-    api_key = os.environ.get("LASTFM_API_KEY")
-    if not api_key:
-        return {"error": "LASTFM_API_KEY가 설정되지 않았습니다."}
+    api_key = os.environ.get("LASTFM_API_KEY") or None      # 없어도 된다: MusicBrainz 에서 찾는다
 
     df = get_filtered_df(start, end)
     if df is None:
@@ -555,9 +553,7 @@ def taste_cache_fetch(
     아티스트별 태그 표를 보지 않고도, 재생 횟수 순으로 아직 캐시가 없는 아티스트의
     태그를 count명만큼 미리 가져와 캐시에 채워 넣는다.
     """
-    api_key = os.environ.get("LASTFM_API_KEY")
-    if not api_key:
-        return {"error": "LASTFM_API_KEY가 설정되지 않았습니다."}
+    api_key = os.environ.get("LASTFM_API_KEY") or None      # 없어도 된다: MusicBrainz 에서 찾는다
 
     df = get_filtered_df(start, end)
     if df is None:
@@ -612,8 +608,8 @@ def validate():
     return result
 
 
-TAG_FILL_LIMIT = 40   # 새로고침 한 번에 태그를 조회할 최대 아티스트 수
-FILL_LIMIT = 60   # 새로고침 한 번에 길이를 조회할 최대 곡 수
+TAG_FILL_LIMIT = 25   # 새로고침 한 번에 태그를 조회할 최대 아티스트 수 (MusicBrainz 는 초당 1회라 아티스트당 약 2초)
+FILL_LIMIT = 40   # 새로고침 한 번에 길이를 조회할 최대 곡 수 (MusicBrainz 는 곡당 1~3초)
 ALBUM_YEAR_REFRESH_LIMIT = 40   # 새로고침 뒤 백그라운드로 발매연도를 조회할 최대 앨범 수 (MusicBrainz 는 초당 1회라 앨범당 1~2초)
 
 
@@ -848,6 +844,24 @@ def _run_metadata(scripts_dir: Path) -> None:
 
 def _fill_metadata(script_path: Path) -> dict:
     """스크로블 반영 뒤에 채우는 부가 정보: 새 곡 길이 → 새 아티스트 태그 → 새 앨범 발매연도. 모두 실패해도 스크로블 기록에는 영향이 없다."""
+    # ListenBrainz 매핑(곡·앨범·아티스트 MBID)으로 곡 길이·앨범 커버·장르 태그를 먼저 정확하게 채운다. 이름 검색(아래 단계)은
+    # 여기서 못 채운 것만 하면 된다. ListenBrainz 설정이 없으면 건너뛴다.
+    meta_progress.begin("lbmeta")
+    lbmeta_result = None
+    if _use_listenbrainz():
+        try:
+            lb_run = subprocess.run(
+                [sys.executable, str(script_path.with_name("fill_from_listenbrainz.py")), "--json"],
+                capture_output=True,
+                text=True,
+                timeout=240,
+            )
+            lbmeta_result = _last_json_line(lb_run.stdout) or {"error": (lb_run.stderr or lb_run.stdout)[-300:]}
+        except subprocess.TimeoutExpired:
+            lbmeta_result = {"error": "ListenBrainz 매핑 조회 시간 초과 (다음에 이어서 합니다)"}
+        except Exception as e:  # noqa: BLE001
+            lbmeta_result = {"error": str(e)}
+
     # 새로 생긴 곡의 길이를 채운다 (이미 아는 곡은 건너뛰고, 한 번에 FILL_LIMIT 곡까지만 해서 버튼이 오래 걸리지 않게
     # 한다. 남은 곡은 다음에 불러올 때 이어서 한다). 길이를 못 찾아도 새로고침은 성공이다.
     meta_progress.begin("durations")
@@ -858,7 +872,7 @@ def _fill_metadata(script_path: Path) -> dict:
             [sys.executable, str(dur_script), "--json", "--limit", str(FILL_LIMIT)],
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=240,
         )
         if dur_run.returncode == 0:
             json_lines = [ln for ln in dur_run.stdout.splitlines() if ln.startswith("{")]
@@ -874,13 +888,13 @@ def _fill_metadata(script_path: Path) -> dict:
     meta_progress.begin("tags")
     tags_result = None
     tag_script = script_path.with_name("fill_artist_tags.py")
-    if os.environ.get("LASTFM_API_KEY"):
+    if tag_script.exists():                     # Last.fm 키가 없어도 MusicBrainz 에서 태그를 찾는다
         try:
             tag_run = subprocess.run(
                 [sys.executable, str(tag_script), "--json", "--limit", str(TAG_FILL_LIMIT)],
                 capture_output=True,
                 text=True,
-                timeout=60,
+                timeout=180,
             )
             if tag_run.returncode == 0:
                 json_lines = [ln for ln in tag_run.stdout.splitlines() if ln.startswith("{")]
@@ -908,7 +922,7 @@ def _fill_metadata(script_path: Path) -> dict:
     except Exception as e:  # noqa: BLE001
         years_result = {"error": str(e)}
 
-    return {"durations": durations_result, "tags": tags_result, "album_years": years_result}
+    return {"listenbrainz": lbmeta_result, "durations": durations_result, "tags": tags_result, "album_years": years_result}
 
 
 @app.get("/api/taste/evolution")
@@ -1331,10 +1345,7 @@ def album_art(artist: str = "", album: str = ""):
     manual = cover_overrides.get_url("album", artist, album)
     if manual:
         return {"url": manual, "cached": True, "source": "manual"}
-    api_key = os.environ.get("LASTFM_API_KEY")
-    if not api_key:
-        return {"url": None, "error": "LASTFM_API_KEY가 설정되지 않았습니다."}
-    return get_album_art(artist, album, api_key)
+    return get_album_art(artist, album, os.environ.get("LASTFM_API_KEY") or None)     # 키가 없거나 Pro 가 아니면 Cover Art Archive
 
 
 class CoverOverrideBody(BaseModel):
@@ -1380,9 +1391,7 @@ def cover_missing(top: int = 300):
 @app.post("/api/cover-check")
 def cover_check(limit: int = 30, top: int = 300):
     """아직 조회하지 않은 앨범(재생 많은 순)을 limit 개까지 Last.fm 에서 조회해 누락 여부를 확인한다."""
-    api_key = os.environ.get("LASTFM_API_KEY")
-    if not api_key:
-        return {"error": "LASTFM_API_KEY가 설정되지 않았습니다."}
+    api_key = os.environ.get("LASTFM_API_KEY") or None      # 없어도 된다: MusicBrainz 에서 찾는다
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}

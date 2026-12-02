@@ -119,8 +119,15 @@ def known_play_keys(rows, data_dir):
 # ListenBrainz
 # ---------------------------------------------------------------------------
 
+USER_AGENT = "AnalyseYourMusic/0.2 (personal listening dashboard; https://github.com/philip1029/Analyse-Your-Music)"
+
+
 def _headers(token):
-    return {"Authorization": f"Token {token}"} if token else {}
+    """ListenBrainz 는 "앱이름/버전 (연락처)" 형식의 User-Agent 를 요구한다 (없으면 막힐 수 있다)."""
+    headers = {"User-Agent": USER_AGENT}
+    if token:
+        headers["Authorization"] = f"Token {token}"
+    return headers
 
 
 def request_json(get, url, params, token, sleep, retries=RETRIES):
@@ -151,7 +158,7 @@ def request_json(get, url, params, token, sleep, retries=RETRIES):
             raise FetchError("ListenBrainz 토큰이 올바르지 않아요. listenbrainz.org 설정의 사용자 토큰을 확인해 주세요.")
         if resp.status_code == 404:
             raise FetchError("ListenBrainz 에서 이 유저를 찾지 못했어요. 유저네임을 확인해 주세요.")
-        if resp.status_code != 200 or not isinstance(data, dict):
+        if resp.status_code != 200 or not isinstance(data, (dict, list)):
             message = data.get("error") if isinstance(data, dict) else None
             raise FetchError(f"ListenBrainz 응답 오류 (HTTP {resp.status_code}){': ' + str(message) if message else ''}")
         try:                                      # 요청 한도를 다 쓰면 초기화될 때까지 쉰다
@@ -276,8 +283,40 @@ def run(csv_path, token=None, username=None, get=requests.get, sleep=time.sleep,
         result["added"] = len(new_rows)
     if new_ledger:                                  # CSV 다음에 쓴다: 사이에 멈춰도 같은 초+곡명 비교가 중복을 막는다
         write_csv_atomic(ledger_path, LEDGER_FIELDS, ledger + new_ledger)
+    result["durations_saved"] = save_listen_durations(csv_path.parent, listens)
     result["ok"] = True
     return result
+
+
+def save_listen_durations(data_dir, listens):
+    """스크로블러가 함께 보낸 곡 길이(additional_info.duration_ms / duration)를 곡 길이 캐시(track_durations.json)에 넣는다.
+    이미 길이를 아는 곡은 건드리지 않는다. 넣은 곡 수를 돌려준다."""
+    try:
+        from app.lastfm import durations as dur
+    except ImportError:
+        return 0
+    found = {}
+    for li in listens:
+        md = li.get("track_metadata") or {}
+        info = md.get("additional_info") or {}
+        try:
+            sec = round(int(info["duration_ms"]) / 1000) if info.get("duration_ms") else int(info.get("duration") or 0)
+        except (TypeError, ValueError):
+            continue
+        if 10 <= sec <= 6 * 3600 and md.get("artist_name") and md.get("track_name"):
+            found[dur.cache_key(md["artist_name"], md["track_name"])] = sec
+    if not found:
+        return 0
+    path = Path(data_dir) / dur.CACHE_NAME
+    cache = dur.load_cache(path)
+    now, n = int(time.time()), 0
+    for key, sec in found.items():
+        if not (cache.get(key) or {}).get("sec"):
+            cache[key] = {"sec": sec, "src": "listenbrainz", "tried": now, "mb": True}
+            n += 1
+    if n:
+        dur.save_cache(path, cache)
+    return n
 
 
 def _day_uts(text):

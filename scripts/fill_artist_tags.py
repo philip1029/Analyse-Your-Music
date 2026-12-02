@@ -34,7 +34,8 @@ from fill_durations import load_env_key  # noqa: E402
 
 
 def is_cached(artist: str) -> bool:
-    return (client.CACHE_DIR / f"{client._slugify(client.resolve_artist_name(artist))}.json").exists()
+    """태그를 다시 찾을 필요가 없는지 (캐시가 있고, MusicBrainz 지원 전의 "태그 없음"이 아님)."""
+    return not client.needs_fetch(artist)
 
 
 def pending_artists(df: pd.DataFrame) -> list[tuple[str, int]]:
@@ -65,9 +66,7 @@ def main():
             print(json.dumps({"fetched": 0, "failed": 0, "remaining": len(todo)}))
         return
 
-    api_key = load_env_key()
-    if not api_key:
-        raise SystemExit("LASTFM_API_KEY 가 없습니다 (.env 또는 환경변수).")
+    api_key = load_env_key()              # 없어도 된다: Last.fm 대신 MusicBrainz 에서 찾는다
     fetched = failed = 0
     try:
         for i, (name, _) in enumerate(todo, 1):

@@ -96,7 +96,7 @@ class FetchListenBrainzTest(unittest.TestCase):
         rows = read_rows(self.csv)
         self.assertEqual([r["track"] for r in rows], ["n3", "n2", "n1", "old"])
         self.assertEqual({r["source"] for r in rows[:3]}, {"B"})
-        self.assertEqual(fake.calls[1][2], {"Authorization": "Token tok"})
+        self.assertEqual(fake.calls[1][2], {"Authorization": "Token tok", "User-Agent": lb.USER_AGENT})
         self.assertTrue(result["backup"].startswith("me_scrobbles.csv.bak_listenbrainz_"))
 
     def test_overlap_rescans_and_skips_what_is_already_there(self):
@@ -176,7 +176,7 @@ class FetchListenBrainzTest(unittest.TestCase):
         result = self.run_fetch(fake, token=None, username="someone")
         self.assertTrue(result["ok"])
         self.assertTrue(fake.calls[0][0].endswith("/user/someone/listens"))
-        self.assertEqual(fake.calls[0][2], {})
+        self.assertEqual(fake.calls[0][2], {"User-Agent": lb.USER_AGENT})      # 토큰이 없으면 Authorization 을 보내지 않는다
 
     def test_no_new_listens_does_not_touch_file(self):
         write_csv(self.csv, [row(NOW - 100, "x")])
@@ -186,6 +186,21 @@ class FetchListenBrainzTest(unittest.TestCase):
         self.assertEqual(self.csv.read_bytes(), before)
         self.assertIsNone(result["backup"])
 
+
+    def test_scrobbler_durations_go_into_the_duration_cache(self):
+        import json
+        base = NOW - DAY
+        write_csv(self.csv, [row(base - 100, "x")])
+        li = listen(base, "Song", artist="Ar")
+        li["track_metadata"]["additional_info"] = {"duration_ms": 201500}
+        known = listen(base + 300, "Known", artist="Ar")
+        known["track_metadata"]["additional_info"] = {"duration_ms": 999000}
+        (self.dir / "track_durations.json").write_text(json.dumps({"version": 1, "tracks": {"ar\tknown": {"sec": 120, "src": "apple", "tried": 1}}}))
+        result = self.run_fetch(FakeLB([li, known]))
+        self.assertEqual(result["durations_saved"], 1)
+        tracks = json.loads((self.dir / "track_durations.json").read_text())["tracks"]
+        self.assertEqual(tracks["ar\tsong"]["sec"], 202)
+        self.assertEqual(tracks["ar\tknown"]["sec"], 120)                    # 이미 아는 길이는 그대로
 
 class BaselineSourceTest(unittest.TestCase):
     """B(ListenBrainz) 행도 L 처럼 기준 기록으로 다룬다."""

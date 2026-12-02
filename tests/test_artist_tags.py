@@ -31,8 +31,13 @@ TAGS = {"toptags": {"tag": [{"name": "shoegaze", "count": "100"}, {"name": "", "
 class TagCacheTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # Last.fm 에 태그가 없으면 MusicBrainz 로 넘어간다: 테스트에서는 네트워크 없이 "태그 없음"을 돌려주는 가짜로
+        fake_mb = mock.Mock()
+        fake_mb.return_value.artist_tags.return_value = ("ok", [])
         self.patches = [mock.patch.object(client, "CACHE_DIR", Path(self.tmp.name)), mock.patch.object(client.time, "sleep"),
-                        mock.patch.object(client, "resolve_artist_name", side_effect=lambda n: n)]
+                        mock.patch.object(client, "resolve_artist_name", side_effect=lambda n: n),
+                        mock.patch("app.musicbrainz.MusicBrainz", fake_mb)]
+        client._lastfm_paused_until[0] = 0
         for p in self.patches:
             p.start()
 

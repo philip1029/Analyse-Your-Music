@@ -18,6 +18,9 @@ MISS_RETRY_SECONDS = 7 * 24 * 3600
 SIZE_PREFERENCE = ("extralarge", "mega", "large", "medium", "small")
 # 일시적 오류(요청 한도 초과 등)라서 "없음"으로 캐시하면 안 되는 Last.fm 오류 코드
 TRANSIENT_ERROR_CODES = {8, 11, 16, 29}
+UNAVAILABLE_CODES = {10, 26, 33}         # 잘못된 키 / 정지된 키 / Pro 필요(2026-12-01~): 커버가 없는 게 아니다
+LASTFM_PAUSE = 3600                      # 위 오류를 받으면 이 시간 동안 Last.fm 을 부르지 않는다
+_lastfm_paused_until = [0.0]
 
 _api_lock = threading.Lock()
 
@@ -50,11 +53,35 @@ def cached_state(artist: str, album: str) -> str | None:
         return None
 
 
-def get_album_art(artist: str, album: str, api_key: str) -> dict:
+def _save(path: Path, artist: str, album: str, url, src) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"artist": artist, "album": album, "url": url, "src": src, "fetched_at": int(time.time())},
+                              ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _from_cover_art_archive(artist: str, album: str, path: Path, mb=None) -> dict:
+    """MusicBrainz 에서 앨범(release group)을 찾아 Cover Art Archive 앞면 이미지를 쓴다. 일시적 오류면 캐시하지 않는다."""
+    from app.album_years import album_variants
+    from app.musicbrainz import MusicBrainz
+    mb = mb or MusicBrainz()
+    url = None
+    for title in album_variants(album):          # "(Remaster 2022)", "- EP" 같은 꼬리표를 뗀 이름도 (발매연도 조회와 같은 규칙)
+        st, url = mb.cover_url(artist, title)
+        if st == "error":
+            return {"url": None, "cached": False}
+        if url:
+            break
+    _save(path, artist, album, url, "coverartarchive" if url else None)
+    return {"url": url, "cached": False}
+
+
+def get_album_art(artist: str, album: str, api_key: str | None = None, mb=None) -> dict:
     """
     앨범 커버 주소를 반환한다: {"url": str | None, "cached": bool}.
-    디스크 캐시(backend/cache/albums)를 먼저 보고, 없으면 album.getInfo 를 호출해 저장한다.
-    네트워크 오류·요청 한도 초과처럼 일시적인 실패는 캐시하지 않는다.
+    디스크 캐시(backend/cache/albums) → Last.fm album.getInfo(키가 있고 쓸 수 있을 때) → MusicBrainz + Cover Art Archive.
+    네트워크 오류·요청 한도 초과처럼 일시적인 실패는 캐시하지 않고, Last.fm 이 Pro 필요·잘못된 키로 거절하면
+    "커버 없음"으로 저장하지 않고 Cover Art Archive 로 넘어간다.
     """
     artist, album = (artist or "").strip(), (album or "").strip()
     if not artist or not album:
@@ -68,6 +95,9 @@ def get_album_art(artist: str, album: str, api_key: str) -> dict:
                 return {"url": entry.get("url"), "cached": True}
         except (OSError, ValueError):
             pass  # 깨진 캐시 파일은 다시 받는다
+
+    if not api_key or time.time() < _lastfm_paused_until[0]:
+        return _from_cover_art_archive(artist, album, path, mb)
 
     params = {
         "method": "album.getInfo",
@@ -86,12 +116,12 @@ def get_album_art(artist: str, album: str, api_key: str) -> dict:
 
     if "error" in data and data["error"] in TRANSIENT_ERROR_CODES:
         return {"url": None, "cached": False}
+    if data.get("error") in UNAVAILABLE_CODES:
+        _lastfm_paused_until[0] = time.time() + LASTFM_PAUSE
+        return _from_cover_art_archive(artist, album, path, mb)
 
     url = _pick_image(data.get("album", {}).get("image", []))
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(
-        json.dumps({"artist": artist, "album": album, "url": url, "fetched_at": int(time.time())}, ensure_ascii=False),
-        encoding="utf-8",
-    )
-    tmp.replace(path)
+    if not url:                                   # Last.fm 에 커버가 없으면 Cover Art Archive 에서 한 번 더
+        return _from_cover_art_archive(artist, album, path, mb)
+    _save(path, artist, album, url, "lastfm")
     return {"url": url, "cached": False}

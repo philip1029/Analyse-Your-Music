@@ -8,8 +8,11 @@
   3. 제목에서 길이를 바꾸지 않는 꼬리표((2011 Remaster), [Mono], (feat. X) 등)를 뗀 제목으로 다시 조회
      — Live·Remix·Edit 처럼 길이가 달라지는 꼬리표는 떼지 않는다
   4. Last.fm track.search 로 후보를 찾고, 제목이 같고 아티스트가 같거나 서로 포함될 때만 그 곡의 getInfo 사용
-  5. Apple 내보내기에서 곡명만 같은 곡 (같은 곡명의 길이가 모두 같을 때만, 아티스트 표기가 달라 못 찾은 경우 보완)
-  6. 못 찾으면 길이 없음(null)
+     (2~4 는 Last.fm 키가 있고 쓸 수 있을 때만. 2026-12-01부터 Last.fm API 는 Pro 전용이라, Pro 필요·잘못된 키 오류를 받으면
+      그 실행에서는 Last.fm 을 더 부르지 않는다)
+  5. MusicBrainz 녹음(recording) 검색: 제목이 같고 아티스트가 맞는 녹음들의 길이 중 가장 많이 나온 값 (키 불필요)
+  6. Apple 내보내기에서 곡명만 같은 곡 (같은 곡명의 길이가 모두 같을 때만, 아티스트 표기가 달라 못 찾은 경우 보완)
+  7. 못 찾으면 길이 없음(null). MusicBrainz 까지 찾아본 결과에는 "mb": true 를 남긴다 (예전 Last.fm 만 본 "없음"은 한 번 더 찾는다)
 
 캐시: data/track_durations.json — {"아티스트\t곡명"(정규화): {"sec", "src", "tried"}}.
 일시적 실패(네트워크 오류·요청 한도)는 캐시하지 않고, 못 찾은 결과는 RETRY_UNKNOWN_DAYS 뒤에 다시 시도한다.
@@ -33,6 +36,7 @@ CACHE_NAME = "track_durations.json"
 RETRY_UNKNOWN_DAYS = 30
 REQUEST_GAP = 0.22
 TRANSIENT_CODES = {8, 11, 16, 29}        # 일시적 오류 / 서비스 오류 / 요청 한도
+UNAVAILABLE_CODES = {10, 26, 33}         # 잘못된 키 / 정지된 키 / Pro 필요: 길이가 없는 게 아니다
 NOT_FOUND_CODE = 6
 
 # 길이를 바꾸지 않는 꼬리표만 뗀다 (Live, Remix, Edit, Version 은 길이가 달라지므로 제외)
@@ -87,6 +91,8 @@ def needs_lookup(entry, now=None, retry_days=RETRY_UNKNOWN_DAYS) -> bool:
         return True
     if entry.get("sec"):
         return False
+    if not entry.get("mb"):                       # Last.fm 만 보고 "없음"이라 한 곡 (Pro 오류로 잘못 저장된 것 포함): MusicBrainz 로 한 번 더
+        return True
     return (now or time.time()) - entry.get("tried", 0) > retry_days * 86400
 
 
@@ -140,9 +146,12 @@ class LastFmClient:
     def __init__(self, api_key, gap=REQUEST_GAP):
         self.api_key, self.gap = api_key, gap
         self.calls = 0
+        self.disabled = False                      # Pro 필요·잘못된 키를 받으면 이 실행에서는 더 부르지 않는다
 
     def _get(self, params):
-        """(상태, JSON). 상태: ok / notfound / error(일시적)."""
+        """(상태, JSON). 상태: ok / notfound / error(일시적) / unavailable(Pro 필요·잘못된 키)."""
+        if self.disabled:
+            return "unavailable", None
         try:
             data = requests.get(LASTFM_URL, params={**params, "api_key": self.api_key, "format": "json"}, timeout=10).json()
         except Exception:
@@ -153,6 +162,9 @@ class LastFmClient:
         err = data.get("error")
         if err in TRANSIENT_CODES:
             return "error", None
+        if err in UNAVAILABLE_CODES:
+            self.disabled = True
+            return "unavailable", None
         if err:
             return "notfound", None
         return "ok", data
@@ -178,22 +190,27 @@ def _artist_matches(want, got) -> bool:
     return bool(a) and bool(b) and (a == b or a in b or b in a)
 
 
-def resolve_duration(artist, track, lastfm, apple=None, use_search=True) -> dict | None:
+def resolve_duration(artist, track, lastfm, apple=None, use_search=True, mb=None) -> dict | None:
     """
     {"sec", "src"} (못 찾으면 sec = None) 또는, 일시적 오류 때문에 판단을 미뤄야 하면 None (캐시하지 않음).
-    lastfm: get_duration / search 를 가진 객체 (테스트에서는 가짜 객체).
+    lastfm: get_duration / search 를 가진 객체 또는 None (테스트에서는 가짜 객체).
+    mb: recording_length(artist, title) 를 가진 객체 (app.musicbrainz.MusicBrainz) 또는 None.
+    MusicBrainz 까지 찾아봤으면 결과에 "mb": True 를 붙인다.
     """
     if apple is not None:
         sec = apple.get_pair(artist, track)
         if sec:
             return {"sec": sec, "src": "apple"}
     transient = False
+    usable = lambda: lastfm is not None and not getattr(lastfm, "disabled", False)   # noqa: E731
     for i, title in enumerate(title_variants(track)):
+        if not usable():
+            break
         st, sec = lastfm.get_duration(artist, title)
         transient |= st == "error"
         if sec:
             return {"sec": sec, "src": "lastfm" if i == 0 else "lastfm:variant"}
-    if use_search:
+    if use_search and usable():
         st, hits = lastfm.search(artist, track)
         transient |= st == "error"
         for h_artist, h_title in hits:
@@ -203,11 +220,23 @@ def resolve_duration(artist, track, lastfm, apple=None, use_search=True) -> dict
                 if sec:
                     return {"sec": sec, "src": "lastfm:search"}
                 break
+    mb_done = False
+    if mb is not None:
+        mb_error = False
+        for title in title_variants(track):
+            st, sec = mb.recording_length(artist, title)
+            mb_error |= st == "error"
+            if sec:
+                return {"sec": sec, "src": "musicbrainz", "mb": True}
+        transient |= mb_error
+        mb_done = not mb_error
     if apple is not None:
         sec = apple.get_title(artist, track)
         if sec:
-            return {"sec": sec, "src": "apple:title"}
-    return None if transient else {"sec": None, "src": None}
+            return {"sec": sec, "src": "apple:title", **({"mb": True} if mb_done else {})}
+    if transient:
+        return None
+    return {"sec": None, "src": None, **({"mb": True} if mb_done else {})}
 
 
 # --------------------------------------------------------------------------- 조회 (백엔드용)

@@ -1,5 +1,5 @@
 import pandas as pd
-from app.lastfm.client import get_artist_top_tags, resolve_artist_name
+from app.lastfm.client import _slugify as _client_slugify, get_artist_top_tags, needs_fetch, resolve_artist_name
 import json
 from pathlib import Path
 
@@ -48,20 +48,8 @@ CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "cache" / "artists"
 
 
 def _slugify(artist_name: str) -> str:
-    import re
-    import hashlib
-    slug = artist_name.lower().strip()
-    slug = re.sub(r"[^a-z0-9가-힣]+", "_", slug)
-    slug = slug.strip("_") or "unknown"
-
-    # 공동 크레딧 등으로 아티스트명이 아주 길면 파일명이 파일시스템 한도(보통 255바이트)를
-    # 넘어 OSError가 나므로, 길면 잘라내고 원본 전체를 반영한 해시를 붙여 구분한다.
-    if len(slug.encode("utf-8")) > 100:
-        digest = hashlib.sha1(artist_name.encode("utf-8")).hexdigest()[:10]
-        truncated = slug.encode("utf-8")[:80].decode("utf-8", errors="ignore").strip("_")
-        slug = f"{truncated}_{digest}"
-
-    return slug
+    """태그 캐시 파일 이름 규칙: app/lastfm/client.py 의 것을 그대로 쓴다 (두 곳이 어긋나면 서로 다른 파일을 본다)."""
+    return _client_slugify(artist_name)
 
 
 def load_artist_tags(artist_name: str, tag_cache: dict[str, list]) -> list:
@@ -86,8 +74,7 @@ def fetch_next_artist_tags(df: pd.DataFrame, api_key: str, count: int = 20) -> d
     total_artists = len(artist_counts)
 
     def is_cached(artist_name: str) -> bool:
-        resolved_name = resolve_artist_name(artist_name)
-        return (CACHE_DIR / f"{_slugify(resolved_name)}.json").exists()
+        return not needs_fetch(artist_name)        # 캐시가 없거나 예전 "태그 없음"이면 다시 찾아본다
 
     covered_before = sum(1 for name in artist_counts.index if is_cached(name))
 

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -99,8 +100,10 @@ class CacheAndLookupTest(unittest.TestCase):
     def test_needs_lookup_rules(self):
         self.assertTrue(d.needs_lookup(None))
         self.assertFalse(d.needs_lookup({"sec": 200, "tried": 0}))
-        self.assertFalse(d.needs_lookup({"sec": None, "tried": 1000}, now=1000 + 86400))
-        self.assertTrue(d.needs_lookup({"sec": None, "tried": 1000}, now=1000 + 31 * 86400))
+        self.assertFalse(d.needs_lookup({"sec": None, "tried": 1000, "mb": True}, now=1000 + 86400))
+        self.assertTrue(d.needs_lookup({"sec": None, "tried": 1000, "mb": True}, now=1000 + 31 * 86400))
+        # Last.fm 만 보고 "없음"이라 한 곡(2026-12 Pro 오류로 잘못 저장된 것 포함)은 MusicBrainz 로 한 번 더
+        self.assertTrue(d.needs_lookup({"sec": None, "tried": 1000}, now=1000 + 86400))
 
     def test_cache_roundtrip_and_lookup_with_spelling_tolerance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,6 +128,60 @@ class CacheAndLookupTest(unittest.TestCase):
 
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "fill_durations.py"
+
+
+class FakeMB:
+    def __init__(self, lengths=None, error=False):
+        self.lengths, self.error, self.calls = lengths or {}, error, []
+
+    def recording_length(self, artist, title):
+        self.calls.append(title)
+        if self.error:
+            return "error", None
+        return "ok", self.lengths.get(title)
+
+
+class UnavailableLastFm:
+    """Pro 필요 오류를 돌려주는 Last.fm (첫 호출 뒤로 disabled)."""
+    def __init__(self):
+        self.disabled, self.calls = False, 0
+
+    def get_duration(self, artist, track):
+        self.calls += 1
+        self.disabled = True
+        return "unavailable", 0
+
+    def search(self, artist, track):
+        raise AssertionError("disabled 이면 검색하지 않는다")
+
+
+class MusicBrainzStepTest(unittest.TestCase):
+    def test_musicbrainz_after_lastfm_is_unavailable(self):
+        fm = UnavailableLastFm()
+        res = d.resolve_duration("A", "Song", fm, None, mb=FakeMB({"Song": 201}))
+        self.assertEqual(res, {"sec": 201, "src": "musicbrainz", "mb": True})
+        self.assertEqual(fm.calls, 1)                                    # 거절당한 뒤로는 부르지 않는다
+
+    def test_no_lastfm_key_uses_musicbrainz_with_title_variants(self):
+        mb = FakeMB({"Song": 199})
+        res = d.resolve_duration("A", "Song (2011 Remaster)", None, None, mb=mb)
+        self.assertEqual(res["sec"], 199)
+        self.assertEqual(mb.calls, ["Song (2011 Remaster)", "Song"])
+
+    def test_not_found_anywhere_is_marked_as_checked_by_musicbrainz(self):
+        self.assertEqual(d.resolve_duration("A", "Nope", None, None, mb=FakeMB()), {"sec": None, "src": None, "mb": True})
+
+    def test_musicbrainz_error_is_not_cacheable(self):
+        self.assertIsNone(d.resolve_duration("A", "Song", None, None, mb=FakeMB(error=True)))
+
+    def test_lastfm_client_maps_pro_error_to_unavailable_and_stops(self):
+        client = d.LastFmClient("key", gap=0)
+        with mock.patch.object(d.requests, "get") as get:
+            get.return_value.json.return_value = {"error": 33, "message": "Pro Required"}
+            self.assertEqual(client.get_duration("A", "B"), ("unavailable", 0))
+            self.assertTrue(client.disabled)
+            self.assertEqual(client.get_duration("A", "C"), ("unavailable", 0))
+            self.assertEqual(get.call_count, 1)
 
 
 class FillScriptCliTest(unittest.TestCase):

@@ -31,7 +31,12 @@ class Resp:
 class AlbumArtTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.patches = [mock.patch.object(aa, "CACHE_DIR", Path(self.tmp.name)), mock.patch.object(aa.time, "sleep")]
+        # Last.fm 에 커버가 없으면 Cover Art Archive 로 넘어간다: 테스트에서는 네트워크 없이 "커버 없음"을 돌려주는 가짜로
+        fake_mb = mock.Mock()
+        fake_mb.return_value.cover_url.return_value = ("ok", None)
+        self.patches = [mock.patch.object(aa, "CACHE_DIR", Path(self.tmp.name)), mock.patch.object(aa.time, "sleep"),
+                        mock.patch("app.musicbrainz.MusicBrainz", fake_mb)]
+        aa._lastfm_paused_until[0] = 0
         for p in self.patches:
             p.start()
 

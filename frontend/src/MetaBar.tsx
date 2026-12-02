@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 
-// 스크로블이 반영된 뒤 백그라운드로 채우는 곡 길이·장르 태그·앨범 발매연도의 진행 표시.
+// 스크로블이 반영된 뒤 백그라운드로 채우는 ListenBrainz 매핑·곡 길이·장르 태그·앨범 발매연도의 진행 표시.
 // 새로고침은 스크로블 받기·정리만 기다리고, 이 부가 정보는 화면을 갱신한 뒤에 따로 채운다 (서버의 /api/refresh/meta-status).
 // 채우는 동안에는 작은 진행 막대를 보여 주고, 끝나면 무엇을 얼마나 채웠는지 알려 준다.
 
 type Result = {
   error?: string;
+  listenbrainz?: { error?: string | null; skipped?: string | null; durations?: number; covers?: number; tags?: number } | null;
   durations?: { error?: string; found?: number; unknown?: number; remaining?: number } | null;
   tags?: { error?: string; fetched?: number; remaining?: number } | null;
   album_years?: { error?: string; started?: boolean } | null;
@@ -34,6 +35,12 @@ function summarize(r: Result): { parts: string[]; changed: boolean } {
   if (r.error) return { parts: [`부가 정보를 채우지 못했어요: ${r.error}`], changed: false };
   const parts: string[] = [];
   let changed = false;
+  const lb = r.listenbrainz;
+  if (lb?.error) parts.push(`ListenBrainz 매핑 조회 실패: ${lb.error}`);
+  if (lb && !lb.skipped && (lb.durations || lb.covers || lb.tags)) {
+    parts.push(`ListenBrainz 매핑으로 곡 길이 ${lb.durations ?? 0}곡 · 커버 ${lb.covers ?? 0}장 · 태그 ${lb.tags ?? 0}명 추가`);
+    changed = true;
+  }
   const d = r.durations;
   if (d?.error) parts.push(`곡 길이 조회 실패: ${d.error}`);
   else if (d && (d.found || d.unknown)) {

@@ -15,14 +15,14 @@
 ## 2. 남은 작업 (권장 순서)
 
 각 작업은 따로 커밋한다. 끝나면 `docs/project-review-2026-12-02.md` 0절 표와 이 문서를 갱신한다.
+(작업 1은 끝났다. 테스트는 `httpx` 가 없어 `TestClient` 를 쓸 수 없으므로, 엔드포인트는 `main.config_set(...)` 처럼 함수를 직접 불러 테스트한다 — `tests/test_env_config.py` 참고.)
 
-### 작업 1. 설정 화면에 ListenBrainz 칸 (작음)
-- **왜**: 지금은 `.env` 에 `LISTENBRAINZ_TOKEN` / `LISTENBRAINZ_USERNAME` 을 손으로 넣어야 한다. Last.fm 유저네임·키는 설정 화면에서 넣을 수 있다.
-- **어디**: `backend/app/env_config.py`(설정 키 목록, `.env` 읽고 쓰기), `/api/config` 엔드포인트(`backend/app/main.py`), 프런트 설정 화면(`frontend/src` 에서 `LASTFM_USERNAME` 을 쓰는 컴포넌트).
-- **주의**: 토큰은 화면에 다시 보여 주지 않는다 (설정됨/안 됨만, Last.fm 키와 같은 방식). 저장 전에 `https://api.listenbrainz.org/1/validate-token` 으로 확인하는 버튼이 있으면 좋다. `main._use_listenbrainz()` 는 매번 `.env` 를 읽으므로 서버를 다시 켤 필요가 없다.
-- **완료 기준**: 화면에서 토큰을 넣고 새로고침하면 ListenBrainz 에서 받는다. 테스트로 `.env` 쓰기와 토큰 비노출을 확인.
-
-> 프롬프트: "CLAUDE.md 와 docs/handoff.md 작업 1 을 읽고 진행해 줘. 설정 화면에 ListenBrainz 토큰·유저네임 칸을 추가하는 작업이야. Last.fm 키 칸이 어떻게 구현돼 있는지 먼저 보고 같은 방식으로 해 줘. 토큰은 응답·로그에 절대 나오면 안 돼."
+### 작업 1. 설정 화면에 ListenBrainz 칸 — ✅ 끝남 (2026-12-03, 커밋 전 사용자 확인 대기)
+- 설정 화면(데이터 구역 → ⚙️ 설정)에 ListenBrainz 토큰·유저네임 칸, "토큰 확인", "저장된 토큰 지우기" 를 넣었다.
+- 규칙: 토큰·유저네임 모두 `None` = 변경 없음, `""` = 지움 (Last.fm 키처럼 비워 두면 유지). 토큰은 저장 뒤 응답에 다시 나오지 않는다(`has_listenbrainz_token` 만). `.env` 한 줄을 깨뜨리는 글자(줄바꿈·제어문자, 토큰은 띄어쓰기도)는 거부하고 아무것도 저장하지 않는다. 오류 메시지에 입력값을 넣지 않는다.
+- 저장하면 `.env` 와 `os.environ` 을 같이 바꾼다 (서버 시작 때 올라온 옛 값이 남지 않게, 지울 때도 `os.environ` 에서 뺀다). `main._use_listenbrainz()` 는 `env_config.listenbrainz_configured()` 를 부른다 (`.env` 읽는 곳이 한 곳).
+- `POST /api/listenbrainz/validate` (본문 `{token}`, 비우면 저장된 토큰): `scripts/fetch_listenbrainz.request_json` 을 재사용(User-Agent·속도 제한). 응답은 `{valid, user_name}` 또는 `{valid:false, error}`.
+- 안 한 것: 유저네임만 넣은 경우 그 유저가 있는지 확인하는 버튼은 없다 (토큰만 확인). 화면을 브라우저로 눈으로 확인하지는 않았다 (타입 검사 통과, 엔드포인트는 함수 단위 테스트).
 
 ### 작업 2. 사용자 기능이 아닌 엔드포인트 정리 (작음)
 - **어디**: `backend/app/main.py` 의 `/api/install-deps`(약 204행), `/api/debug/empty-album`(약 954행), `/api/cache/invalidate-aliases`(약 964행), `/api/update-apply`(약 155행).

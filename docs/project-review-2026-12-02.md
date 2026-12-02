@@ -22,7 +22,8 @@
 | 쓰기 작업 사이 잠금 없음 | ✅ `data/scrobbles.lock` 공용 잠금 (스크립트 전체 + 서버의 직접 쓰기) | `scripts/csv_backup.data_lock` |
 | pandas 폐지 예정 경고 (`dayofweek`, `fillna`) | ✅ | 백엔드 6개 파일 |
 | Last.fm 에 기대는 곡 길이·태그·커버 → MusicBrainz 등으로 | ✅ ListenBrainz 매핑 → Last.fm → MusicBrainz 검색 / Cover Art Archive 순 | `backend/app/listenbrainz_meta.py`, `backend/app/musicbrainz.py`, `scripts/fill_from_listenbrainz.py` |
-| 시간대 설정, 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사, 설정 화면의 ListenBrainz 칸 | ⏳ | |
+| 설정 화면에서 ListenBrainz 토큰·유저네임 입력 (`.env` 를 손으로 고치던 것) | ✅ 토큰은 저장 뒤 화면·응답에 다시 나오지 않고(설정됨/안 됨만), "토큰 확인" 버튼이 `validate-token` 으로 확인, 토큰 지우기 지원. 저장하면 서버를 다시 켜지 않아도 새로고침이 ListenBrainz 에서 받는다 | `backend/app/env_config.py`, `main.py`(`/api/config`, `/api/listenbrainz/validate`), `frontend/src/App.tsx`, `tests/test_env_config.py` |
+| 시간대 설정, 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사 | ⏳ | |
 | `install-deps`·`debug` 엔드포인트 정리, 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |
 
 ---

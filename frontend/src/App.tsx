@@ -716,9 +716,13 @@ const handleCopyPrompt = () => {
   const [invalidating, setInvalidating] = useState(false);
   const [invalidateMessage, setInvalidateMessage] = useState<string | null>(null);
 
-  const [configStatus, setConfigStatus] = useState<{ has_api_key: boolean; username: string; apple_dir?: string; apple_files?: Record<string, boolean> } | null>(null);
+  const [configStatus, setConfigStatus] = useState<{ has_api_key: boolean; username: string; has_listenbrainz_token?: boolean; listenbrainz_username?: string; apple_dir?: string; apple_files?: Record<string, boolean> } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [usernameInput, setUsernameInput] = useState("");
+  const [lbTokenInput, setLbTokenInput] = useState("");
+  const [lbUsernameInput, setLbUsernameInput] = useState("");
+  const [lbChecking, setLbChecking] = useState(false);
+  const [lbMessage, setLbMessage] = useState<string | null>(null);
   const [appleDirInput, setAppleDirInput] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMessage, setConfigMessage] = useState<string | null>(null);
@@ -1007,6 +1011,7 @@ const handleCopyPrompt = () => {
       .then((data) => {
         setConfigStatus(data);
         setUsernameInput(data.username || "");
+        setLbUsernameInput(data.listenbrainz_username || "");
         setAppleDirInput(data.apple_dir || "");
       })
       .catch(() => {});
@@ -1041,7 +1046,14 @@ const handleCopyPrompt = () => {
     fetch(`${BASE_URL}/api/config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: apiKeyInput || null, username: usernameInput || null, apple_dir: appleDirInput }),
+      body: JSON.stringify({
+        api_key: apiKeyInput || null,
+        username: usernameInput || null,
+        apple_dir: appleDirInput,
+        // 토큰은 입력했을 때만 보낸다 (비워 두면 기존 토큰 유지). 유저네임은 설정을 불러온 뒤에만 보낸다 (비우면 지움).
+        listenbrainz_token: lbTokenInput.trim() || null,
+        listenbrainz_username: configStatus ? lbUsernameInput : null,
+      }),
     })
       .then((res) => res.json())
       .then((data) => {
@@ -1051,10 +1063,51 @@ const handleCopyPrompt = () => {
         }
         setConfigStatus(data);
         setApiKeyInput("");
+        setLbTokenInput("");
+        setLbUsernameInput(data.listenbrainz_username || "");
         setAppleDirInput(data.apple_dir || "");
         setConfigMessage("저장했어요.");
       })
       .catch((err) => setConfigMessage(`에러: ${err.message}`))
+      .finally(() => setSavingConfig(false));
+  };
+
+  // 입력한 토큰(비어 있으면 저장된 토큰)이 맞는지 ListenBrainz 에 물어본다. 토큰은 주소가 아니라 POST 본문으로 보낸다.
+  const handleCheckLbToken = () => {
+    setLbChecking(true);
+    setLbMessage(null);
+    fetch(`${BASE_URL}/api/listenbrainz/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: lbTokenInput.trim() || null }),
+    })
+      .then((res) => res.json())
+      .then((data: { valid?: boolean; user_name?: string; error?: string }) => {
+        setLbMessage(data.valid ? `✅ 올바른 토큰이에요 (계정: ${data.user_name})` : `❌ ${data.error ?? "확인하지 못했어요."}`);
+      })
+      .catch((err) => setLbMessage(`에러: ${err.message}`))
+      .finally(() => setLbChecking(false));
+  };
+
+  const handleClearLbToken = () => {
+    setSavingConfig(true);
+    setLbMessage(null);
+    fetch(`${BASE_URL}/api/config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ listenbrainz_token: "" }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.error) {
+          setLbMessage(`지우지 못했어요: ${data.error}`);
+          return;
+        }
+        setConfigStatus(data);
+        setLbTokenInput("");
+        setLbMessage("저장된 토큰을 지웠어요.");
+      })
+      .catch((err) => setLbMessage(`에러: ${err.message}`))
       .finally(() => setSavingConfig(false));
   };
 
@@ -1748,6 +1801,44 @@ const handleCopyPrompt = () => {
                 placeholder="last.fm 프로필의 아이디"
                 style={DATA_INPUT}
               />
+
+              <label style={DATA_LABEL}>ListenBrainz 토큰 {configStatus?.has_listenbrainz_token && "(설정됨 — 바꿀 때만 입력)"}</label>
+              <input
+                type="password"
+                value={lbTokenInput}
+                onChange={(e) => setLbTokenInput(e.target.value)}
+                placeholder={configStatus?.has_listenbrainz_token ? "••••••••" : "listenbrainz.org/settings 의 사용자 토큰"}
+                autoComplete="off"
+                style={{ ...DATA_INPUT, marginBottom: "0.4rem" }}
+              />
+              <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.9rem" }}>
+                <button
+                  onClick={handleCheckLbToken}
+                  disabled={lbChecking || (!lbTokenInput.trim() && !configStatus?.has_listenbrainz_token)}
+                  style={{ padding: "0.35rem 0.8rem" }}
+                >
+                  {lbChecking ? "확인 중..." : "토큰 확인"}
+                </button>
+                {configStatus?.has_listenbrainz_token && (
+                  <button onClick={handleClearLbToken} disabled={savingConfig} style={{ padding: "0.35rem 0.8rem" }}>
+                    저장된 토큰 지우기
+                  </button>
+                )}
+              </div>
+              {lbMessage && <p style={{ color: "#999", margin: "-0.4rem 0 0.9rem", fontSize: "0.85rem" }}>{lbMessage}</p>}
+
+              <label style={DATA_LABEL}>ListenBrainz 유저네임</label>
+              <input
+                type="text"
+                value={lbUsernameInput}
+                onChange={(e) => setLbUsernameInput(e.target.value)}
+                placeholder="토큰을 넣었다면 비워 둬도 돼요"
+                style={{ ...DATA_INPUT, marginBottom: "0.4rem" }}
+              />
+              <div style={{ color: "#999", fontSize: "0.8rem", marginBottom: "0.9rem", lineHeight: 1.6 }}>
+                ListenBrainz 토큰이나 유저네임이 하나라도 있으면 새로고침이 Last.fm 대신 ListenBrainz 에서 기록을 받아요 (Last.fm API 는 2026-12-01부터 Pro 전용).
+                토큰은 저장한 뒤 화면에 다시 보여 주지 않고, 유저네임만 있어도 공개된 기록은 받을 수 있어요. Last.fm 으로 돌아가려면 토큰을 지우고 이 칸을 비운 뒤 저장하세요.
+              </div>
 
               <label style={DATA_LABEL}>Apple Music 내보내기 폴더 (선택)</label>
               <input

@@ -44,9 +44,20 @@ def lastfm_username() -> str | None:
     return name.strip() or None
 
 
+def _env_value(key: str) -> str:
+    """.env 파일 → OS 환경 변수 순으로 값을 읽는다 (서버를 다시 켜지 않아도 바로 반영되도록 매번 파일을 읽는다)."""
+    values = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
+    return (values.get(key) or os.environ.get(key) or "").strip()
+
+
+def listenbrainz_configured() -> bool:
+    """ListenBrainz 토큰이나 유저네임이 있으면 True. 있으면 새로고침이 Last.fm 대신 ListenBrainz 에서 받는다."""
+    return any(_env_value(k) for k in ("LISTENBRAINZ_TOKEN", "LISTENBRAINZ_USERNAME"))
+
+
 def get_config_status() -> dict:
     """
-    API 키 자체는 돌려주지 않고(화면에 평문으로 남기지 않기 위해),
+    API 키·토큰 자체는 돌려주지 않고(화면에 평문으로 남기지 않기 위해),
     설정 여부와 유저네임(민감하지 않음)만 반환한다. Apple 폴더는 경로와 찾은 파일을 알려 준다.
     """
     values = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
@@ -54,18 +65,45 @@ def get_config_status() -> dict:
     return {
         "has_api_key": bool(values.get("LASTFM_API_KEY")),
         "username": lastfm_username() or "",
+        "has_listenbrainz_token": bool(_env_value("LISTENBRAINZ_TOKEN")),
+        "listenbrainz_username": _env_value("LISTENBRAINZ_USERNAME"),
         "apple_dir": apple_dir,
         "apple_files": _apple_files_in(Path(apple_dir)) if apple_dir and Path(apple_dir).is_dir() else {},
     }
 
 
-def save_config(api_key: str | None, username: str | None, apple_dir: str | None = None) -> dict:
+def _clean_env_text(value: str, label: str, *, allow_space: bool) -> str:
+    """.env 한 줄에 그대로 쓸 수 있는 값인지 확인한다. 줄바꿈·제어문자가 있으면 .env 가 깨지므로 거부한다.
+    오류 메시지에는 입력값을 넣지 않는다 (토큰이 로그·화면에 남지 않게)."""
+    value = value.strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value) or (not allow_space and any(ch.isspace() for ch in value)):
+        raise ValueError(f"{label}에 쓸 수 없는 글자(줄바꿈·제어문자{'' if allow_space else '·띄어쓰기'})가 있어요.")
+    return value
+
+
+def _set_or_clear(key: str, value: str) -> None:
+    """.env 와 실행 중인 서버(·그 하위 스크립트)의 환경 변수를 같이 바꾼다. 빈 값이면 둘 다에서 지운다."""
+    if value:
+        set_key(str(ENV_PATH), key, value)
+        os.environ[key] = value
+    else:
+        if ENV_PATH.exists() and key in dotenv_values(ENV_PATH):
+            unset_key(str(ENV_PATH), key)
+        os.environ.pop(key, None)
+
+
+def save_config(api_key: str | None, username: str | None, apple_dir: str | None = None,
+                listenbrainz_token: str | None = None, listenbrainz_username: str | None = None) -> dict:
     """
     빈 값은 "변경하지 않음"으로 취급한다 (API 키를 화면에 다시 보여주지 않으므로,
     유저네임만 바꾸고 싶을 때 키 입력칸을 비워두면 기존 키가 그대로 유지되어야 함).
-    apple_dir 만 예외: None 이면 변경 없음, 빈 문자열이면 설정을 지운다, 값이 있으면 폴더를 확인해서 저장한다
-    (폴더가 없거나 Apple 파일이 하나도 없으면 ValueError, 아무것도 저장하지 않는다).
+    apple_dir, listenbrainz_token, listenbrainz_username 만 예외: None 이면 변경 없음, 빈 문자열이면 설정을 지운다.
+    apple_dir 는 값이 있으면 폴더를 확인해서 저장한다 (폴더가 없거나 Apple 파일이 하나도 없으면 ValueError, 아무것도 저장하지 않는다).
+    ListenBrainz 값은 .env 한 줄에 쓸 수 없는 글자가 있으면 ValueError (역시 아무것도 저장하지 않는다).
     """
+    lb_token = _clean_env_text(listenbrainz_token, "ListenBrainz 토큰", allow_space=False) if listenbrainz_token is not None else None
+    lb_username = _clean_env_text(listenbrainz_username, "ListenBrainz 유저네임", allow_space=True) if listenbrainz_username is not None else None
+
     resolved: Path | None = None
     if apple_dir is not None and apple_dir.strip():
         resolved = resolve_apple_dir(apple_dir)
@@ -96,4 +134,38 @@ def save_config(api_key: str | None, username: str | None, apple_dir: str | None
             unset_key(str(ENV_PATH), "APPLE_ACTIVITY_DIR")
             os.environ.pop("APPLE_ACTIVITY_DIR", None)
 
+    if lb_token is not None:
+        _set_or_clear("LISTENBRAINZ_TOKEN", lb_token)
+    if lb_username is not None:
+        _set_or_clear("LISTENBRAINZ_USERNAME", lb_username)
+
     return get_config_status()
+
+
+def validate_listenbrainz_token(token: str | None = None, get=None, sleep=None) -> dict:
+    """ListenBrainz 토큰이 맞는지 /1/validate-token 으로 확인한다. token 이 비어 있으면 저장된 토큰을 확인한다.
+    돌려주는 값에는 토큰을 넣지 않는다: {"valid": True, "user_name": ...} 또는 {"valid": False, "error": 이유}.
+    요청 방식(User-Agent, 속도 제한 헤더, 재시도)은 scripts/fetch_listenbrainz.request_json 을 그대로 쓴다."""
+    import sys
+    import time
+
+    import requests
+
+    scripts_dir = str(Path(__file__).resolve().parent.parent.parent / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import fetch_listenbrainz as lb
+
+    try:
+        token = _clean_env_text(token, "ListenBrainz 토큰", allow_space=False) if token and token.strip() else _env_value("LISTENBRAINZ_TOKEN")
+    except ValueError as e:
+        return {"valid": False, "error": str(e)}
+    if not token:
+        return {"valid": False, "error": "확인할 토큰이 없어요. 토큰을 입력해 주세요."}
+    try:
+        data = lb.request_json(get or requests.get, f"{lb.API}/validate-token", {}, token, sleep or time.sleep, retries=1)
+    except lb.FetchError as e:
+        return {"valid": False, "error": str(e)}
+    if data.get("valid") and data.get("user_name"):
+        return {"valid": True, "user_name": data["user_name"]}
+    return {"valid": False, "error": "ListenBrainz 토큰이 올바르지 않아요. listenbrainz.org 설정의 사용자 토큰을 확인해 주세요."}

@@ -53,7 +53,7 @@ from app.analysis.recommend import build_recommendations
 from app.analysis import selection
 from app.analysis import favorites
 from app.analysis.fun_facts import KST, build_facts
-from app.env_config import get_config_status, lastfm_username, save_config
+from app.env_config import get_config_status, lastfm_username, listenbrainz_configured, save_config, validate_listenbrainz_token
 from app.deps_install import install_deps
 from app.data_file import DataFileError, find_scrobble_csv
 from app import security
@@ -166,14 +166,26 @@ class ConfigBody(BaseModel):
     api_key: str | None = None
     username: str | None = None
     apple_dir: str | None = None      # None: 변경 없음 / "": 지움 / 경로: Apple Music 내보내기 폴더
+    listenbrainz_token: str | None = None      # None: 변경 없음 / "": 지움 / 값: 저장 (응답에는 다시 나오지 않는다)
+    listenbrainz_username: str | None = None   # None: 변경 없음 / "": 지움 / 값: 저장
 
 
 @app.post("/api/config")
 def config_set(body: ConfigBody):
     try:
-        return save_config(body.api_key, body.username, body.apple_dir)
+        return save_config(body.api_key, body.username, body.apple_dir, body.listenbrainz_token, body.listenbrainz_username)
     except ValueError as e:
         return {"error": str(e)}
+
+
+class ListenBrainzTokenBody(BaseModel):
+    token: str | None = None          # 비우면 저장된 토큰을 확인한다
+
+
+@app.post("/api/listenbrainz/validate")
+def listenbrainz_validate(body: ListenBrainzTokenBody):
+    """토큰이 맞는지 ListenBrainz 에 물어본다. 토큰이 주소(쿼리)에 남지 않도록 POST 본문으로 받고, 응답에는 토큰을 넣지 않는다."""
+    return validate_listenbrainz_token(body.token)
 
 
 @app.get("/api/apple-files")
@@ -710,11 +722,8 @@ def refresh_scrobbles():
 
 def _use_listenbrainz() -> bool:
     """.env 에 ListenBrainz 토큰이나 유저네임이 있으면 Last.fm 대신 ListenBrainz 에서 받는다 (Last.fm API 는 2026-12부터 Pro 전용).
-    서버를 다시 켜지 않아도 바로 반영되도록 매번 .env 를 읽는다."""
-    from dotenv import dotenv_values
-    env_file = Path(__file__).resolve().parent.parent.parent / ".env"
-    values = dotenv_values(env_file) if env_file.exists() else {}
-    return any((values.get(k) or os.environ.get(k) or "").strip() for k in ("LISTENBRAINZ_TOKEN", "LISTENBRAINZ_USERNAME"))
+    서버를 다시 켜지 않아도 바로 반영되도록 매번 .env 를 읽는다 (읽는 곳은 env_config 한 곳)."""
+    return listenbrainz_configured()
 
 
 def _refresh_scrobbles():

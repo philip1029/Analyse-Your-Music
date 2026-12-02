@@ -2,7 +2,10 @@
 """스크로블 CSV 백업 (gzip 압축 + 종류별 보관 개수 제한). 데이터를 고치는 모든 스크립트가 이 모듈로 백업한다.
 
   - make_backup(csv_path, kind): `<csv>.bak_<kind>_<시각>.gz` 를 만들고, 같은 kind 의 오래된 .gz 백업을 정리한다.
-    보관 개수는 환경변수 BACKUP_KEEP (기본 5). 압축하면 CSV 한 개가 4분의 1 정도로 줄어든다.
+    같은 초에 또 만들면 `_2`, `_3` 을 붙여 서로 덮어쓰지 않는다. 압축하면 CSV 한 개가 4분의 1 정도로 줄어든다.
+    정리 기준은 개수와 기간 둘 다다: 최근 BACKUP_KEEP 개(기본 5)는 항상 남기고, 그보다 오래된 것도 BACKUP_KEEP_DAYS 일(기본 30)
+    안에 만든 것은 남긴다. 둘 다 넘은 것만 지운다 (BACKUP_KEEP_DAYS=0 이면 개수만 본다). 하루에 여러 번 새로고침해도
+    한 달 전 백업까지 밀려 지워지지 않는다.
   - 정리/복원 CLI (기본은 dry-run):
         python3 scripts/csv_backup.py list                       # 백업 목록
         python3 scripts/csv_backup.py clean [--apply]            # 옛 압축 안 된 백업 정리: 종류별 최근 N개만 압축해 남기고 지움
@@ -23,7 +26,8 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_KEEP = 5
-_NAME = re.compile(r"\.bak_(?P<kind>[A-Za-z0-9]+)_(?P<stamp>\d{8}_\d{6})(?P<gz>\.gz)?$")
+DEFAULT_KEEP_DAYS = 30
+_NAME = re.compile(r"\.bak_(?P<kind>[A-Za-z0-9]+)_(?P<stamp>\d{8}_\d{6})(?:_(?P<seq>\d+))?(?P<gz>\.gz)?$")
 
 
 LOCK_NAME = "scrobbles.lock"
@@ -94,6 +98,24 @@ def keep_count() -> int:
         return DEFAULT_KEEP
 
 
+def keep_days() -> int:
+    """이 일수 안에 만든 백업은 개수와 상관없이 남긴다. 0 이면 개수만 본다."""
+    try:
+        return max(0, int(os.environ.get("BACKUP_KEEP_DAYS", DEFAULT_KEEP_DAYS)))
+    except ValueError:
+        return DEFAULT_KEEP_DAYS
+
+
+def _sort_key(path: Path):
+    m = _NAME.search(path.name)
+    return (m.group("stamp"), int(m.group("seq") or 1))
+
+
+def _age_days(path: Path, now: datetime) -> float:
+    stamp = _NAME.search(path.name).group("stamp")
+    return (now - datetime.strptime(stamp, "%Y%m%d_%H%M%S")).total_seconds() / 86400
+
+
 def _compress(src: Path, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".tmp")
     with open(src, "rb") as fin, gzip.open(tmp, "wb", compresslevel=6) as fout:
@@ -108,18 +130,25 @@ def list_backups(csv_path: Path, kind: str | None = None) -> list[Path]:
         m = _NAME.search(p.name)
         if m and (kind is None or m.group("kind") == kind):
             found.append(p)
-    return sorted(found, key=lambda p: _NAME.search(p.name).group("stamp"))
+    return sorted(found, key=_sort_key)
 
 
 def make_backup(csv_path: Path, kind: str) -> Path:
     """CSV 를 압축해 백업하고, 같은 종류의 오래된 압축 백업은 BACKUP_KEEP 개만 남기고 지운다.
     압축 안 된 옛 백업은 여기서 건드리지 않는다 (clean 으로 확인 후 정리)."""
     csv_path = Path(csv_path)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup = csv_path.with_name(f"{csv_path.name}.bak_{kind}_{stamp}.gz")
+    now = datetime.now()
+    stamp = now.strftime("%Y%m%d_%H%M%S")
+    backup, seq = csv_path.with_name(f"{csv_path.name}.bak_{kind}_{stamp}.gz"), 1
+    while backup.exists():                                    # 같은 초에 만든 백업을 덮어쓰지 않는다
+        seq += 1
+        backup = csv_path.with_name(f"{csv_path.name}.bak_{kind}_{stamp}_{seq}.gz")
     _compress(csv_path, backup)
     mine = [p for p in list_backups(csv_path, kind) if p.suffix == ".gz"]
-    for old in mine[:-keep_count()]:
+    days = keep_days()
+    for old in mine[:-keep_count()]:                          # 최근 N개는 항상 남긴다
+        if days and _age_days(old, now) < days:               # 그보다 오래됐어도 기간 안이면 남긴다
+            continue
         old.unlink()
     return backup
 

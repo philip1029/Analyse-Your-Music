@@ -48,6 +48,7 @@ KEEP_SEPARATE_FILE = rules.path("artist_keep_separate.txt")     # 사용자 규�
 MANUAL_MERGE_FILE = rules.path("artist_merge.txt")              # 사용자 규칙 (data/rules/)
 CANONICAL_NAME = "artist_canonical.txt"                         # 이 스크립트가 만드는 결과: 처리하는 data 폴더에 둔다
 LOG_FIELDS = ["uts", "utc_time", "track", "source", "old_artist", "new_artist", "rule", "changed_at"]
+PENDING_FIELDS = ["uts", "utc_time", "track", "source", "artist", "wanted_artist", "reason"]
 
 
 def simple_key(name):
@@ -177,17 +178,33 @@ def main():
         result(applied=True, changed_rows=0, groups=len(groups), backup=None)
         return
 
-    new_rows = []
-    keys = set()
+    # 이름을 바꾸면 이미 있는 행과 키(uts+artist+track)가 같아지는 행은 바꾸지 않고 그대로 둔다 (예전에는 이 한 행 때문에 전체가 멈췄다).
+    # 건너뛴 행은 보류 목록(artist_normalize_pending.csv)에 남긴다. 어느 쪽을 건너뛸지 정하는 규칙은 결정적이다: 바뀌지 않는 행이 항상 이긴다.
+    fixed = {(r["uts"], r.get("artist"), r["track"]) for r in rows if r.get("artist") not in mapping}
+    new_rows, used, pending, renamed = [], set(fixed), [], []
     for r in rows:
         nr = dict(r)
         if nr.get("artist") in mapping:
-            nr["artist"] = mapping[nr["artist"]]
-        k = (nr["uts"], nr["artist"], nr["track"])
-        if k in keys:
-            raise SystemExit(f"이름을 바꾸면 같은 키(uts+artist+track)가 중복됩니다: {k} — 중단합니다.")
-        keys.add(k)
+            wanted = mapping[nr["artist"]]
+            k = (nr["uts"], wanted, nr["track"])
+            if k in used:
+                pending.append({"uts": r["uts"], "utc_time": r.get("utc_time", ""), "track": r["track"], "source": r.get("source", ""),
+                                "artist": r["artist"], "wanted_artist": wanted, "reason": "duplicate_key"})
+                used.add((r["uts"], r["artist"], r["track"]))
+            else:
+                nr["artist"] = wanted
+                used.add(k)
+                renamed.append(r)
         new_rows.append(nr)
+    pending_path = Path(args.data_dir) / "artist_normalize_pending.csv"
+    if pending or pending_path.exists():                                # 보류 목록은 매번 지금 상태로 다시 쓴다 (없고 파일도 없으면 만들지 않는다)
+        pp.write_csv_atomic(pending_path, PENDING_FIELDS, pending)
+    if pending:
+        print(f"  보류: 이름을 바꾸면 같은 키가 겹치는 {len(pending)}행은 그대로 뒀습니다 ({pending_path.name})")
+    if not renamed:
+        print("  실제로 바꿀 행이 없습니다.")
+        result(applied=True, changed_rows=0, groups=len(groups), backup=None, pending=len(pending))
+        return
 
     backup = make_backup(csv_path, "artistnorm")
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -199,7 +216,7 @@ def main():
     new_log = [{"uts": r["uts"], "utc_time": r.get("utc_time", ""), "track": r["track"], "source": r.get("source", ""),
                 "old_artist": r["artist"], "new_artist": mapping[r["artist"]],
                 "rule": "manual_merge" if r["artist"] in manual_applied else "case_space_to_lastfm",
-                "changed_at": now} for r in rows if r.get("artist") in mapping]
+                "changed_at": now} for r in renamed]
     pp.write_csv_atomic(csv_path, header, new_rows)
     pp.write_csv_atomic(log_path, LOG_FIELDS, old_log + new_log)
 
@@ -230,7 +247,7 @@ def main():
     canonical_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"  반영 완료: {len(new_log)}행 (백업: {backup.name}, 기록: {log_path.name}, 설정: {canonical_file.name}, "
           f"제거 기록 {n_ledger}행 갱신)")
-    result(applied=True, changed_rows=len(new_log), groups=len(groups), backup=backup.name,
+    result(applied=True, changed_rows=len(new_log), groups=len(groups), pending=len(pending), backup=backup.name,
            merges=[{"variant": v, "canonical": c} for c, vs in groups for v in vs])
 
 

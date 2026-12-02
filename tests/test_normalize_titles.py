@@ -95,6 +95,34 @@ class CliTest(unittest.TestCase):
             self.assertEqual(list(Path(d).glob("*.bak_*")), [])
             self.assertFalse((Path(d) / "title_normalize_log.csv").exists())
 
+    def test_key_collision_skips_only_that_row_and_lists_it_as_pending(self):
+        """이름을 바꾸면 이미 있는 행과 같은 키(uts+artist+track)가 되는 행: 예전에는 전체가 멈췄다. 이제 그 행만 그대로 두고 나머지는 바꾼다."""
+        with tempfile.TemporaryDirectory() as d:
+            csv_path = Path(d) / "u_scrobbles.csv"
+            csv_path.write_text(CSV_HEADER
+                                + "1,2026-01-01 00:00:00,PF,WYWH,Have a Cigar,L\n"
+                                + "1,2026-01-01 00:00:00,PF,WYWH,Have A Cigar,A\n"       # 같은 초·같은 아티스트: 바꾸면 위 행과 키가 겹친다
+                                + "2,2026-01-02 00:00:00,PF,WYWH,Have A Cigar,A\n",       # 겹치지 않는 행은 바뀐다
+                                encoding="utf-8")
+            res = json.loads(self.run_cli(d, "--apply", "--json").strip().splitlines()[-1])
+            self.assertEqual((res["applied"], res["pending"], res["tracks"]), (True, 1, 2))
+            rows = [ln.split(",") for ln in csv_path.read_text(encoding="utf-8").splitlines()[1:]]
+            self.assertEqual([(r[0], r[4], r[5]) for r in rows], [("1", "Have a Cigar", "L"), ("1", "Have A Cigar", "A"), ("2", "Have a Cigar", "A")])
+            pending = (Path(d) / "title_normalize_pending.csv").read_text(encoding="utf-8")
+            self.assertIn("duplicate_key", pending)
+            self.assertIn("Have A Cigar", pending)
+            self.assertEqual(sum(1 for ln in (Path(d) / "title_normalize_log.csv").read_text(encoding="utf-8").splitlines()[1:]), 1)    # 기록에는 실제로 바꾼 1행만
+
+    def test_collision_only_run_changes_nothing_and_writes_no_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            csv_path = Path(d) / "u_scrobbles.csv"
+            csv_path.write_text(CSV_HEADER + "1,2026-01-01 00:00:00,PF,WYWH,Have a Cigar,L\n1,2026-01-01 00:00:00,PF,WYWH,Have A Cigar,A\n", encoding="utf-8")
+            before = csv_path.read_bytes()
+            res = json.loads(self.run_cli(d, "--apply", "--json").strip().splitlines()[-1])
+            self.assertEqual(res["pending"], 1)
+            self.assertEqual(csv_path.read_bytes(), before)
+            self.assertEqual(list(Path(d).glob("*.bak_*")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

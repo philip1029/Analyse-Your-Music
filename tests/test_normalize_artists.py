@@ -142,6 +142,28 @@ class RenameEndToEndTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {"AYM_RULES_DIR": str(d / "rules")}), contextlib.redirect_stdout(io.StringIO()):
             na.main()
 
+    def test_key_collision_skips_only_that_row_and_lists_it_as_pending(self):
+        """이름을 바꾸면 이미 있는 행과 같은 키가 되는 행만 그대로 두고 나머지는 바꾼다 (예전에는 SystemExit 로 전체가 멈췄다)."""
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            csv_path = d / "me_scrobbles.csv"
+            with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+                w = csv.DictWriter(f, fieldnames=self.HEADER)
+                w.writeheader()
+                for u, artist, source, track in (("5", "Foo", "L", "song"), ("5", "foo", "A", "song"), ("6", "foo", "A", "song6")):
+                    w.writerow({"uts": u, "utc_time": f"t{u}", "artist": artist, "album": "a", "track": track, "source": source})
+            self.run_script(d)
+            with open(csv_path, newline="", encoding="utf-8-sig") as f:
+                got = [(r["uts"], r["artist"], r["source"]) for r in csv.DictReader(f)]
+            self.assertEqual(got, [("5", "Foo", "L"), ("5", "foo", "A"), ("6", "Foo", "A")])           # 겹치는 한 행만 그대로
+            pending = (d / "artist_normalize_pending.csv").read_text(encoding="utf-8")
+            self.assertIn("duplicate_key", pending)
+            self.assertIn("foo", pending)
+            with open(d / "artist_normalize_log.csv", newline="", encoding="utf-8-sig") as f:
+                self.assertEqual([(r["uts"], r["old_artist"], r["new_artist"]) for r in csv.DictReader(f)], [("6", "foo", "Foo")])   # 기록에는 바꾼 행만
+            self.run_script(d)                                                                          # 다시 돌려도 같은 결과 (멈추지 않고 보류만 갱신)
+            self.assertIn("duplicate_key", (d / "artist_normalize_pending.csv").read_text(encoding="utf-8"))
+
     def test_rename_to_new_name_then_new_scrobbles_follow_the_rule(self):
         with tempfile.TemporaryDirectory() as t:
             d = Path(t)

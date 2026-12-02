@@ -305,7 +305,7 @@ def judge(rows, state, log, durations_factory, args):
             if log.get("unknown_policy", "skip") == "skip" and (cat is None or not cat.knows(run["artist"], run["track"])):
                 note("unknown_to_library", run)           # 라이브러리에 없는 곡(다른 앱으로 들었을 수 있음): 지우지 않음
                 continue
-            ac = det.apple_corroboration_count(run, log["counts"])
+            ac = det.apple_corroboration_count(run, log["counts"], log.get("catalog"))
             if ac >= n:
                 continue
             if ac == 0:

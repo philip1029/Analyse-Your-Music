@@ -93,7 +93,7 @@
  "new:al_double_log.csv": "1:3e36b79b52227ef0",
  "new:artist_normalize_log.csv": "1:e918c2eb73e7e8cc",
  "new:artists:exit": 0,
- "new:artists:json": "6f53750f3bc20083",
+ "new:artists:json": "1b674bc8b71d3850",
  "new:csv": "26:2de8a21c5109a20b",
  "new:doubles:exit": 0,
  "new:doubles:json": "bc659b060b62b8e8",
@@ -102,5 +102,5 @@
  "new:preprocess_removed.csv": "6:18fadc48d540d8d4",
  "new:title_normalize_log.csv": "2:95cf778a1d71cb54",
  "new:titles:exit": 0,
- "new:titles:json": "e00422da16802d92"
+ "new:titles:json": "b8aa708773647c24"
 }

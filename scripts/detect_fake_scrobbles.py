@@ -138,10 +138,15 @@ class CatalogIndex:
 
     def __init__(self, tracks):
         self.by_artist_title, self.by_title = {}, {}
+        self.owners = defaultdict(set)              # (곡명 키, 앨범 키) -> 이 곡을 가진 아티스트 키들
+        self.title_owners = defaultdict(set)        # 곡명 키 -> 이 곡명을 가진 아티스트 키들
         for t in tracks:
             title, artist = t.get("Title"), t.get("Artist") or ""
             if not title:
                 continue
+            if artist:
+                self.owners[(_key(title), _key(t.get("Album") or ""))].add(_key(artist))
+                self.title_owners[_key(title)].add(_key(artist))
             ident = str(t.get("Apple Music Track Identifier") or "").strip()
             has_catalog = bool(ident) and ident.lower() != "nan"
             ka, kt = f"{_key(artist)}|{_key(title)}", _key(title)
@@ -151,6 +156,18 @@ class CatalogIndex:
     def knows(self, artist, track):
         """라이브러리에 이 곡이 있는지 (아티스트+곡명, 없으면 곡명만으로)."""
         return f"{_key(artist or '')}|{_key(track)}" in self.by_artist_title or _key(track) in self.by_title
+
+    def has_artist_title(self, artist, track):
+        """라이브러리에 이 아티스트의 이 곡이 (이름 비교 규칙으로) 있는지."""
+        return bool(artist) and f"{_key(artist)}|{_key(track)}" in self.by_artist_title
+
+    def owners_of(self, track, album_key):
+        """(곡명, 앨범)을 가진 아티스트 키들. 앨범을 모르면 그 곡명을 가진 아티스트가 하나뿐일 때만 (여럿이면 가를 수 없어 빈 집합)."""
+        got = self.owners.get((_key(track), album_key)) if album_key else None
+        if got:
+            return got
+        by_title = self.title_owners.get(_key(track), set())
+        return by_title if len(by_title) == 1 else set()
 
     def is_noncatalog(self, artist, track):
         ka = f"{_key(artist or '')}|{_key(track)}"
@@ -176,12 +193,21 @@ def load_catalog_index(path):
     return CatalogIndex(tracks)
 
 
+class AppleCounts(defaultdict):
+    """(곡명, 날짜) -> 재생 수. 앞으로 아티스트별로 나눠 볼 수 있게 (곡명, 날짜) -> {앨범 키: 재생 수} 도 함께 들고 있다 (by_album).
+    애플 로그에는 아티스트 열이 없어서, 아티스트는 카탈로그의 (곡명, 앨범) 대응으로 나중에 가른다."""
+
+    def __init__(self):
+        super().__init__(int)
+        self.by_album = defaultdict(Counter)
+
+
 def load_apple_activity(apple_csv_path, needed_tracks):
     """
-    (곡명, 설정한 시간대의 날짜) -> 실제 PLAY_START 이벤트 수,  곡명 -> 재생시간(초) 분포,
-    애플 로그의 마지막 이벤트 시각(uts, 로그가 없으면 None)을 반환한다.
+    (곡명, 설정한 시간대의 날짜) -> 실제 PLAY_START 이벤트 수 (AppleCounts, 앨범별 수는 .by_album),
+    곡명 -> 재생시간(초) 분포, 애플 로그의 마지막 이벤트 시각(uts, 로그가 없으면 None)을 반환한다.
     """
-    apple_counts = defaultdict(int)
+    apple_counts = AppleCounts()
     apple_durations = defaultdict(Counter)
     log_end_uts = None
     if not apple_csv_path or not os.path.exists(apple_csv_path):
@@ -226,6 +252,7 @@ def load_apple_activity(apple_csv_path, needed_tracks):
                 continue
             date_str = dt.astimezone(timeutil.tz()).strftime("%Y-%m-%d")
             apple_counts[(sn, date_str)] += 1
+            apple_counts.by_album[(sn, date_str)][_key(row.get("Album Name") or row.get("Container Album Name") or "")] += 1
 
     return apple_counts, apple_durations, log_end_uts
 
@@ -288,7 +315,11 @@ def duration_match(run, name_to_durations, apple_durations):
     return any(abs(run["gap"] - d) <= DURATION_TOLERANCE_SECONDS for d in candidates)
 
 
-def apple_corroboration_count(run, apple_counts):
+def apple_corroboration_count(run, apple_counts, catalog=None):
+    """그 구간의 날짜들에 애플 로그가 실제로 기록한 이 곡의 재생 수.
+    기본은 곡명만으로 센다. 카탈로그가 있고 이 구간의 (아티스트, 곡명)이 라이브러리에 확실히 있으면, 같은 곡명이지만 카탈로그가
+    **다른 아티스트의 곡**이라고 알려 주는 (곡명, 앨범)의 재생은 뺀다 (예: 여러 아티스트의 "Intro"). 모르면 빼지 않는다
+    (아티스트 표기가 달라서 진짜 기록을 지우는 쪽으로는 틀리지 않게)."""
     start_dt = datetime.fromtimestamp(run["start_uts"], tz=timezone.utc).astimezone(timeutil.tz())
     end_dt = datetime.fromtimestamp(run["end_uts"], tz=timezone.utc).astimezone(timeutil.tz())
     dates = set()
@@ -298,7 +329,18 @@ def apple_corroboration_count(run, apple_counts):
         if d == end_dt.date():
             break
         d = d + timedelta(days=1)
-    return sum(apple_counts.get((run["track"], d), 0) for d in dates)
+    total = sum(apple_counts.get((run["track"], d), 0) for d in dates)
+    by_album = getattr(apple_counts, "by_album", None)
+    artist = run.get("artist", "")
+    if catalog is None or not by_album or not catalog.has_artist_title(artist, run["track"]):
+        return total
+    mine, other = _key(artist), 0
+    for d in dates:
+        for album_key, n in by_album.get((run["track"], d), {}).items():
+            owners = catalog.owners_of(run["track"], album_key)
+            if owners and mine not in owners:                  # 카탈로그가 다른 아티스트의 곡이라고 확실히 아는 재생
+                other += n
+    return total - other
 
 
 def classify_run(run, name_to_durations, apple_durations, apple_counts, have_apple_log,
@@ -352,7 +394,7 @@ def classify_run(run, name_to_durations, apple_durations, apple_counts, have_app
         run["reason"] = "noncatalog"
         return run
 
-    ac = apple_corroboration_count(run, apple_counts)
+    ac = apple_corroboration_count(run, apple_counts, catalog_index)
     run["apple_count_same_day"] = ac
     n = run["count"]
 

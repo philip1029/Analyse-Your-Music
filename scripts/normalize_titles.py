@@ -47,6 +47,7 @@ from sources import baseline_count  # noqa: E402
 
 FIELDS = ("track", "album")
 LOG_FIELDS = ["uts", "utc_time", "artist", "source", "field", "old_title", "new_title", "rule", "changed_at", "track"]
+PENDING_FIELDS = ["uts", "utc_time", "artist", "source", "track", "album", "wanted_track", "wanted_album", "reason"]
 MANUAL_MERGE_FILE = rules.path("title_merge.txt")        # 사용자 규칙 (data/rules/)
 KIND_TO_FIELD = {"track": "track", "album": "album", "곡": "track", "앨범": "album"}
 
@@ -153,22 +154,51 @@ def main():
             print("  바꿀 행이 없어 파일을 수정하지 않았습니다.")
         return
 
-    new_rows, keys, log = [], set(), []
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    for r in rows:
-        nr = dict(r)
+    # 제목을 바꾸면 이미 있는 행과 키(uts+artist+track)가 같아지는 행은 바꾸지 않고 그대로 둔다 (예전에는 이 한 행 때문에 전체가 멈췄다).
+    # 건너뛴 행은 보류 목록(title_normalize_pending.csv)에 남긴다. 바뀌지 않는 행이 항상 이긴다 (결정적).
+    def renamed_row(r):
+        nr, hits = dict(r), []
         for f in FIELDS:
             new = maps[f].get((r.get("artist", ""), r.get(f, "")))
             if new:
                 nr[f] = new
-                log.append({"uts": r["uts"], "utc_time": r.get("utc_time", ""), "artist": r.get("artist", ""), "source": r.get("source", ""),
-                            "field": f, "old_title": r[f], "new_title": new, "track": r.get("track", ""),
-                            "rule": "manual_merge" if (r.get("artist", ""), r[f]) in manual_applied[f] else "case_space_to_lastfm", "changed_at": now})
+                hits.append((f, new))
+        return nr, hits
+
+    candidates = [renamed_row(r) for r in rows]
+    fixed = {(r["uts"], r.get("artist", ""), r["track"]) for r, (_, hits) in zip(rows, candidates) if not hits}
+    new_rows, used, log, pending = [], set(fixed), [], []
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for r, (nr, hits) in zip(rows, candidates):
+        if not hits:
+            new_rows.append(dict(r))
+            continue
         k = (nr["uts"], nr.get("artist", ""), nr["track"])
-        if k in keys:
-            raise SystemExit(f"이름을 바꾸면 같은 키(uts+artist+track)가 중복됩니다: {k} — 아무것도 쓰지 않고 중단합니다.")
-        keys.add(k)
+        if k in used:
+            pending.append({"uts": r["uts"], "utc_time": r.get("utc_time", ""), "artist": r.get("artist", ""), "source": r.get("source", ""),
+                            "track": r["track"], "album": r.get("album", ""), "wanted_track": nr["track"], "wanted_album": nr.get("album", ""),
+                            "reason": "duplicate_key"})
+            used.add((r["uts"], r.get("artist", ""), r["track"]))
+            new_rows.append(dict(r))
+            continue
+        used.add(k)
+        for f, new in hits:
+            log.append({"uts": r["uts"], "utc_time": r.get("utc_time", ""), "artist": r.get("artist", ""), "source": r.get("source", ""),
+                        "field": f, "old_title": r[f], "new_title": new, "track": r.get("track", ""),
+                        "rule": "manual_merge" if (r.get("artist", ""), r[f]) in manual_applied[f] else "case_space_to_lastfm", "changed_at": now})
         new_rows.append(nr)
+    pending_path = Path(args.data_dir) / "title_normalize_pending.csv"
+    if pending or pending_path.exists():                                # 보류 목록은 매번 지금 상태로 다시 쓴다 (없고 파일도 없으면 만들지 않는다)
+        pp.write_csv_atomic(pending_path, PENDING_FIELDS, pending)
+    result["pending"] = len(pending)
+    if pending:
+        print(f"  보류: 제목을 바꾸면 같은 키가 겹치는 {len(pending)}행은 그대로 뒀습니다 ({pending_path.name})", file=sys.stderr if args.json else sys.stdout)
+    if not log:
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print("  실제로 바꿀 행이 없어 파일을 수정하지 않았습니다.")
+        return
 
     backup = make_backup(csv_path, "titlenorm")
     log_path = Path(args.data_dir) / "title_normalize_log.csv"

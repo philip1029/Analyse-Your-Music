@@ -7,7 +7,7 @@
 
 ---
 
-## 0. 처리 현황 (2026-12-02 갱신)
+## 0. 처리 현황 (2026-12-03 갱신)
 
 > 상황 변화: Last.fm API 가 2026-12-01부터 Pro 전용이 되어(오류 33), 수집은 ListenBrainz(`scripts/fetch_listenbrainz.py`, source=B)로 옮겼다. 정리한 기록 45,761개는 ListenBrainz 에 올렸다 (`scripts/export_listenbrainz.py`).
 
@@ -21,9 +21,9 @@
 | 서버·스크립트가 서로 다른 CSV 를 볼 수 있음 | ✅ 공용 규칙, 여러 개면 오류(`DATA_CSV` 로 지정) | `backend/app/data_file.py` |
 | 쓰기 작업 사이 잠금 없음 | ✅ `data/scrobbles.lock` 공용 잠금 (스크립트 전체 + 서버의 직접 쓰기) | `scripts/csv_backup.data_lock` |
 | pandas 폐지 예정 경고 (`dayofweek`, `fillna`) | ✅ | 백엔드 6개 파일 |
-| Last.fm 에 기대는 곡 길이·태그·커버 → MusicBrainz 등으로 | ⏳ 다음 | |
+| Last.fm 에 기대는 곡 길이·태그·커버 → MusicBrainz 등으로 | ✅ ListenBrainz 매핑 → Last.fm → MusicBrainz 검색 / Cover Art Archive 순 | `backend/app/listenbrainz_meta.py`, `backend/app/musicbrainz.py`, `scripts/fill_from_listenbrainz.py` |
 | 시간대 설정, 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사, 설정 화면의 ListenBrainz 칸 | ⏳ | |
-| `install-deps`·`debug` 엔드포인트 정리, 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | |
+| `install-deps`·`debug` 엔드포인트 정리, 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |
 
 ---
 

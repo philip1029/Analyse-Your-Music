@@ -38,32 +38,37 @@
 - 알아 둘 것: `main.ai_prompt`, 주간 기간 프롬프트(`ai_prompt_period("week")`), 동적 태그 변화(`taste_evolution(mode="dynamic")`)는 **동점 순서가 파이썬 해시 시드에 따라 달라진다** (기존 문제, 이번 변경과 무관). 안전망은 `PYTHONHASHSEED=0` 하위 프로세스로 돌려 피한다. 고치려면 정렬에 이름 같은 2차 키를 더한다.
 - 안 한 것: 설정 화면에 시간대 칸(`.env` 로만 바꾼다), 브라우저에서 화면을 직접 눈으로 확인. 프런트는 타입 검사 + `dateInZone.ts` 를 Node 로 직접 검증했다 (프런트에는 테스트 도구가 없다).
 
-### 작업 4. Apple 파일 일반화 (중간)
-- **왜**: 라이브러리 XML 이름이 `전체.xml`(한국어 macOS)로 고정이라 영어(`Library.xml`)·일본어 macOS 사용자는 곡 길이·로컬 재생·아티스트 보강이 **조용히** 빠진다. Play Activity CSV 에 필요한 열이 없으면 `row.get()` 이 `None` 이라 0건이 조용히 만들어진다.
-- **어디**: `backend/app/env_config.py:13`(`library_xml` 이름 목록), `scripts/build_apple_sessions.py`, `scripts/detect_fake_scrobbles.py`, `scripts/preprocess.py`, `scripts/fill_local_plays.py`.
-- **할 일**: 이름 목록을 넓히고, 그래도 없으면 폴더 안 `.xml` 중 plist 에 `Tracks` 키가 있는 파일을 찾는다. Play Activity 필수 열(`Event Type`, `Event Start Timestamp`, `Song Name`, `Play Duration Milliseconds`, `Media Duration In Milliseconds`)이 없으면 어떤 열이 없는지 알려 주고 멈춘다. 데이터 구역 체크리스트에 "XML 을 찾지 못함"을 보여 준다.
-- **주의**: 실제 Apple 파일은 저장소에 없다(개인 정보). 합성 파일로 테스트한다.
+### 작업 4. Apple 파일 일반화 — ✅ 끝남 (2026-12-03)
+- **보관함 XML 이름** (`backend/app/apple_inputs.py` `find_library_xml`): `전체.xml` 로 못 박혀 있던 6곳(설정 상태, 체크리스트, `preprocess.load_log`, `fill_local_plays`(기본 경로가 `data/apple/전체.xml` 이었다), `fill_apple_gaps`, 안내 문구)을 한 탐색 함수로 바꿨다. ① 알려진 이름(`전체.xml`, `Library.xml`, `ライブラリ.xml`, `iTunes Music Library.xml` 등 13개, 대소문자 무시) → ② 없으면 폴더 안 `.xml` 중 plist 에 `Tracks` 키가 든 파일(앞 256KB 만 훑어 큰 파일을 통째로 읽지 않는다). 여럿이면 가장 큰 파일 (플레이리스트 내보내기도 `Tracks` 가 있지만 보관함 전체가 더 크다 — 결정적). 플레이리스트 XML 이름도 넓혔다 (`find_playlist_xml`).
+- **재생 로그 필수 열**: `Apple Music Play Activity.csv` 에 필수 열(`Event Type`, `Event Start Timestamp`, `Song Name`, `Play Duration Milliseconds`, `Media Duration In Milliseconds`)이 없으면 `row.get()` 이 None 이라 조용히 0건이 되던 것을, **어떤 열이 없는지 알려 주고 멈추도록** 했다 (`require_columns`: `detect_fake_scrobbles.load_apple_activity` 가 부르므로 전처리·이중 기록 정리 모두 적용). 세션을 다시 만드는 `build_apple_sessions` 는 열이 더 필요해서(`SESSION_REQUIRED`) `KeyError` 대신 열 이름을 알려 준다. 머리글의 BOM 도 처리한다.
+- **화면**: 데이터 구역 Apple 파일 체크리스트가 `problem` 을 보여 준다 — XML 을 못 찾으면 이유와 받는 법(이름은 달라도 된다), 재생 로그에 열이 없으면 ⚠️ 와 없는 열 이름. `fill_local_plays` 에 `--apple-dir` 를 추가했다 (기본: `--xml` 없으면 `.env` 의 `APPLE_ACTIVITY_DIR`, 없으면 `<data-dir>/apple`).
+- 테스트(`tests/test_apple_inputs.py`, 합성 XML·CSV만): 이름별 탐색, 이름이 달라도 Tracks 로 찾기, 플레이리스트보다 보관함 우선, 못 찾음 설명, 체크리스트·설정 상태가 같은 탐색 사용, 필수 열 누락 이름 알림, `fill_local_plays` 가 `Library.xml` 로 동작. 이 변경으로 작업 7 의 합성 재생 로그에 `Play Duration Milliseconds` 열이 없던 것이 드러나 테스트 데이터를 고쳤다 (실제 Apple 파일에는 있는 열).
+- **알아 둘 것**: 실제 Apple 내보내기의 열 이름이 바뀐 새 형식이면 이제 조용히 0건이 아니라 멈춘다 (그게 의도). 새 열 이름은 `apple_inputs.PLAY_ACTIVITY_REQUIRED` 에서 고친다. 골든 테스트의 "개인 data 불변" 검사는 앱 서버가 켜져 있을 때 서버가 쓴 파일에 흔들려서, 스크립트가 만드는 파일(잠금·규칙·정리 로그·상태)만 보도록 좁혔다.
 
-> 프롬프트: "CLAUDE.md 와 docs/handoff.md 작업 4 를 읽고 진행해 줘. 합성 XML·CSV 로 테스트를 먼저 만들고 고쳐 줘."
+### 작업 5. 개인 규칙과 기본값 분리 — ✅ 끝남 (2026-12-03, 사용자 결정: 개인 규칙은 저장소에서 뺀다)
+- 사용자 규칙은 `data/rules/<이름>.txt`(gitignore)로 옮겼고, 앱이 직접 쓰는 병합 화면·연도 편집도 여기에 쓴다. 경로는 `backend/app/rules.py` 의 `rules.path()` 하나로만 구한다 (환경 변수 `AYM_RULES_DIR` 로 폴더를 바꿀 수 있다 — 테스트·여러 프로필용). `config/defaults/` 는 git 에 올라가는 배포용으로, 개인 규칙 파일 6개는 **주석(형식 설명)뿐**이고 `fun_words.txt`·`recommend.txt` 는 코드 내장 기본값과 같은 범용 기본값이다.
+- 규칙 파일이 아직 없으면 `rules.migrate()` 가 서버 시작(lifespan)과 `normalize_artists.py`·`normalize_titles.py` 시작 때 한 번 만든다: 옛 위치 `config/<이름>.txt` 가 있으면 그 내용을 옮기고(예전 버전에서 업데이트한 사용자), 없으면 `config/defaults` 를 복사한다. 이미 있는 파일은 절대 덮어쓰지 않는다. `path()` 와 모듈 가져오기는 디스크를 건드리지 않는다.
+- 생성물 `artist_canonical.txt`(`normalize_artists.py` 가 만든다)는 `data/artist_canonical.txt` 로 옮겼다 (기본 `<data-dir>/artist_canonical.txt`).
+- 옮긴 결과 검증: 규칙 파일 8개 + canonical 을 원본과 **바이트 단위로 비교**했고, 새 위치에서 읽은 규칙 개수가 옛 파일(HEAD)과 같다 (아티스트 병합 11, 제목 병합 70, 별칭 4, 앨범 연도 11). 옛 `config/*.txt` 는 작업 트리에서 지웠고 git 기록에는 남아 있다.
+- **주의(남은 결정)**: 이미 올라간 옛 커밋에는 개인 규칙이 남아 있다. 지금부터 추적에서 빠질 뿐이다. 공개 저장소로 올리기 전에 기록에서도 지우려면 git 기록을 다시 써야 하고(`git filter-repo` 등), 그건 되돌릴 수 없는 일이라 사용자가 정한다.
+- 테스트: `tests/test_rules.py` (위치·옮기기·덮어쓰지 않음·기본값에 개인 규칙 없음), 파이프라인 하니스와 `test_normalize_artists` 는 규칙 폴더를 임시 폴더로 지정.
 
-### 작업 5. 개인 규칙과 기본값 분리 (중간, 결정 필요)
-- **왜**: `config/*.txt` 9개(아티스트 병합·별칭·연도·사진 이름·추천 등)에 지금 사용자의 개인 규칙이 들어 있고 git 에 올라가 있다. 다른 사용자에게 내 규칙이 적용되고, 업데이트(`git pull`) 때 충돌한다.
-- **할 일(제안)**: `config/defaults/`(배포용, 비어 있거나 범용) + `data/rules/`(사용자용, gitignore)로 나누고 "기본 → 사용자" 순으로 읽는다. `artist_canonical.txt` 는 생성물이므로 `data/` 로. 지금 파일들은 한 번 `data/rules/` 로 옮겨 준다.
-- **먼저 사용자에게 물을 것**: 개인 규칙을 공개 저장소에서 빼도 되는지, 옮기는 시점.
-- **주의**: 이 파일들을 읽는 곳이 백엔드·스크립트에 흩어져 있다 (`grep -rn "config/" backend scripts`). 읽기 경로를 한 모듈로 모은다.
+### 작업 6. 파이프라인 기준값을 설정 파일로 — ✅ 끝남 (2026-12-03)
+- 코드에 박혀 있던 기준값 13개를 `backend/app/pipeline_settings.py` 의 `SPEC`(기본값·허용 범위)으로 모았고, 바꾸려면 `data/rules/pipeline.txt` 에 `키 = 값` 을 적는다 (작업 5 의 규칙 폴더. 서버가 켜질 때 `config/defaults/pipeline.txt` 의 설명 파일이 복사돼 있다). **기본값은 지금까지 코드에 있던 값 그대로**라 결과가 바뀌지 않는다 (`tests/test_pipeline_settings.py` 가 옛 값과 같은지 고정, 파이프라인 골든도 그대로 통과).
+- 키: `context_seconds`, `clash_tolerance`, `log_rules`(1=Apple 재생 로그로 가짜 판정, 0=끔: 완전 중복·충돌 규칙만) — 전처리 / `max_loop_gap_seconds`, `duration_tolerance_seconds` — 가짜 스크로블 판정 / `al_hold_window`, `al_edge`, `al_claim` — A/L 이중 기록 정리 / `apple_session_pos_tol_ms`, `apple_session_time_gap_sec` — Apple 세션(`fill_apple_gaps` 도 사용) / `local_play_gap_s`, `local_play_default_duration_s` — 로컬 재생 추정 / `apple_twins_max_gap` — Apple 쌍둥이 정리(`--max-gap` 으로도 줄 수 있다). 백업 보관(`BACKUP_KEEP`, `BACKUP_KEEP_DAYS`)은 환경 변수로 이미 있어 그대로 뒀다.
+- 모르는 키·숫자가 아닌 값·범위 밖의 값은 무시하고 기본값을 쓰며 stderr 에 이유를 남긴다. 값은 프로세스가 시작할 때 한 번 읽는다 (바꾸면 서버를 다시 켠다). 스크립트의 상수 이름(`CLASH_TOLERANCE` 등)은 그대로라 기존 테스트·코드가 쓰는 이름은 바뀌지 않았다.
+- 안 한 것: `PREPROCESS_UNKNOWN_TRACKS`(`.env`)는 이미 있어서 옮기지 않았다. 설정 화면에서 이 값들을 편집하는 UI 는 없다 (파일로만).
 
-### 작업 6. 파이프라인 기준값을 설정 파일로 (작음~중간)
-- 리뷰 3-3절의 "설정으로 빼야 할 값"(`CLASH_TOLERANCE`, `DURATION_TOLERANCE`, `CONTEXT_SECONDS`, 로그 규칙 on/off, `dedupe_apple_twins --max-gap`, `fill_apple_gaps` 창, 백업 보관 기간 등)을 `config/pipeline.txt`(`키 = 값`) 하나로 모은다. 스크립트는 기본값 → 파일 값 순으로 읽는다. **기본값은 지금 값 그대로** 둬서 결과가 바뀌지 않게 한다.
+### 작업 7. 작은 무결성 수정 묶음 — ✅ 끝남 (2026-12-03)
+- **통일 후 키 겹침** (`normalize_artists.py`·`normalize_titles.py`): 이름을 바꾸면 이미 있는 행과 키(uts+artist+track)가 같아지는 행 하나 때문에 `SystemExit` 로 전체가 멈추던 것을, **그 행만 그대로 두고** 나머지는 바꾸도록 했다. 겹치는 행은 `data/artist_normalize_pending.csv` / `data/title_normalize_pending.csv` 에 남고(매 실행마다 지금 상태로 다시 쓴다), 요약 JSON 에 `pending` 개수가 들어간다. "바뀌지 않는 행이 항상 이긴다"는 결정적 규칙이고, 바꾼 행만 변경 기록에 들어간다. 전부 건너뛰면 백업·쓰기도 하지 않는다.
+- **백업 보관** (`csv_backup.py`): 같은 초에 만든 백업이 서로 덮어쓰던 것을 `_2`, `_3` 일련번호로 막았다 (이름 순서도 맞게 정렬). 정리 기준은 개수 **그리고** 기간: 최근 `BACKUP_KEEP`(기본 5)개는 항상 남기고, 그보다 오래된 것도 `BACKUP_KEEP_DAYS`(기본 30)일 안이면 남긴다. 둘 다 넘은 것만 지운다 (`BACKUP_KEEP_DAYS=0` 이면 예전처럼 개수만). 하루에 여러 번 새로고침해도 한 달 전 백업까지 밀려 지워지지 않는다.
+- **Apple 재생 수 집계** (`detect_fake_scrobbles.py`): 곡명만으로 세던 것을, 카탈로그(Apple 라이브러리 JSON)가 **확실히 다른 아티스트의 곡**이라고 아는 (곡명, 앨범) 재생은 빼도록 했다 (예: 여러 아티스트의 "Intro"). Apple 로그에는 아티스트 열이 없어서 카탈로그의 (곡명, 앨범) → 아티스트 대응을 쓴다. **모르면 빼지 않는다**: 카탈로그가 없거나, 이 아티스트의 곡으로 라이브러리에 없거나(표기가 달라서일 수 있다), 앨범을 몰라 가를 수 없으면 예전처럼 곡명 기준이다 — 진짜 기록을 지우는 쪽으로는 틀리지 않게. 같은 곡명을 가진 아티스트가 하나뿐이면 앨범 없이도 그 아티스트로 본다.
+- 테스트: `tests/test_normalize_artists.py`·`test_normalize_titles.py`(키 겹침), `tests/test_csv_backup.py`(일련번호·기간), `tests/test_apple_attribution.py`(아티스트별 집계). 파이프라인 골든은 **최종 CSV·변경 기록은 그대로**, 요약 JSON 에 `pending` 키가 생겨 해시 2개만 갱신했다.
 
-### 작업 7. 작은 무결성 수정 묶음
-- `normalize_artists.py`·`normalize_titles.py`: 통일 후 키가 겹치면 `SystemExit` 로 전체가 멈춘다 → 겹치는 행만 건너뛰고 보류 목록에 남긴다.
-- `csv_backup.py`: 백업을 개수(5개)만으로 지운다 → 개수 + 기간(예: 30일) 기준, 같은 초에 만든 백업이 덮어쓰지 않게 이름에 일련번호.
-- `detect_fake_scrobbles.py`: Apple 재생 수를 곡명만으로 센다 → `(정규화 아티스트, 곡명)` 우선.
-
-### 작업 8. 회귀 안전망 (배포 전 필수)
-- 합성 L+A+M CSV 로 전체 파이프라인(전처리 → 아티스트·제목 통일 → 이중 기록 정리)을 돌린 결과의 해시를 고정하는 **골든 테스트**.
-- 엔드포인트 스모크 테스트: 빈 CSV, 500행, L=0(Apple 만) 데이터로 모든 GET 엔드포인트가 오류 없이 응답하는지 `TestClient` 로 순회.
-- 작업 3·5·6 처럼 넓게 고치는 작업 **전에** 만들어 두면 좋다.
+### 작업 8. 회귀 안전망 — ✅ 끝남 (2026-12-03)
+- **엔드포인트 스모크** (`tests/test_endpoint_smoke.py`): 모든 GET 엔드포인트(55개)를 데이터 없음 · 헤더만 있는 빈 CSV · 700행 · Apple(A)만 있는 데이터로 부른다. `httpx` 가 없어 `TestClient` 대신 ASGI 앱을 직접 불러서 실제 라우팅과 보안 미들웨어를 거친다. 네트워크는 막고, 개인 `data/`·`backend/cache/` 가 바뀌지 않았는지도 확인한다. 네트워크가 필요하거나 캐시를 쓰는 7개는 이유와 함께 `SKIP` 에 적혀 있다. 새 GET 엔드포인트가 필수 쿼리 매개변수를 늘리면 `REQUIRED` 에 값을 추가하라고 테스트가 알려 준다. **이 테스트가 찾은 실제 버그 2개를 고쳤다**: 기록이 0행인 기간에서 `/api/ai-prompt`, `/api/ai-prompt/periods` 가 서버 오류(500)를 냈다 (이제 안내 문구와 빈 목록).
+- **파이프라인 골든** (`tests/pipeline_harness.py`, `tests/test_pipeline_golden.py`, 고정값 `tests/golden/pipeline.json`): 합성 L+B+A+M 기록과 합성 Apple 로그(재생 로그 CSV + 카탈로그 zip)로 앱의 새로고침 순서(전처리 → 아티스트 통일 → 제목 통일 → A/L 이중 기록 정리)를 임시 폴더에서 돌리고 요약 JSON·최종 CSV·변경 기록의 해시를 고정한다. 시나리오: 정상 재생, A+L 이중 기록, 같은 곡 6번 반복 스캔, L 에만 있는 곡, 대소문자 표기 차이, M·B 행. "기록 단계(Apple 로그 없음) → 새 기록 + 새 Apple 내보내기" 순서로 돌려 실제 흐름을 따른다. 규칙을 일부러 바꾸면 `python3 tests/pipeline_harness.py > tests/golden/pipeline.json` 으로 다시 뽑고 이유를 커밋 메시지에 적는다. 이중 기록 정리는 Apple 로그의 **마지막 날**은 판정하지 않으므로 시나리오의 로그가 며칠 더 이어지게 했다.
+- **고친 것(부수)**: 정리 스크립트 12개가 `--data-dir` 을 임시 폴더로 줘도 진짜 `data/scrobbles.lock` 을 잡았다 (인자를 해석하기 전에 잠금을 잡기 때문). `csv_backup.argv_data_dir()` 로 `--data-dir` 을 미리 읽어 처리하는 폴더 옆에 잠금을 둔다. 기본(`data/`)은 그대로다.
 
 ### 작업 9. 첫 실행 마법사 (큼, UI)
 - 데이터가 없으면 마법사만 보여 준다: 받을 곳 선택(ListenBrainz / Last.fm / Apple) → 키·토큰 → 첫 수집 → 첫 정리 **미리보기 → 적용**. 리뷰 3-2절 "첫 사용자가 길을 잃는 곳" 참고.
@@ -125,7 +130,7 @@
 1. 가짜 스크로블의 원인이 iOS Last.fm 앱의 "Scan & submit" 뿐인가 (로그 규칙을 설정으로 끌 수 있게 할지).
 2. 배포 대상이 macOS 전용인가.
 3. Apple 로그의 "과거 구간 가짜 반복"은 어떤 모양이었나.
-4. `config/*.txt` 개인 규칙을 공개 저장소에서 빼도 되나 (작업 5).
+4. ~~`config/*.txt` 개인 규칙을 공개 저장소에서 빼도 되나~~ → 빼기로 했다 (작업 5). 남은 질문: 옛 커밋 기록에서도 지울지 (`git filter-repo`).
 5. `Play History Daily Tracks.csv` 만 있는 Apple 입력도 지원하나.
 6. 업데이트 방식을 `git pull` 로 유지하나, 릴리스 기반으로 바꾸나.
 7. UI 영어화 계획이 있나.

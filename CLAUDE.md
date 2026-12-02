@@ -7,9 +7,10 @@
 ## 실행 환경
 
 - 파이썬은 반드시 `.venv/bin/python` 을 쓴다. 시스템 `python3` 에는 패키지가 없다 (PEP 668).
-- 테스트: `.venv/bin/python -m unittest discover -s tests` (570개 이상, 30초 안팎). **테스트는 네트워크를 쓰면 안 된다.**
+- 테스트: `.venv/bin/python -m unittest discover -s tests` (580개 이상, 30초 안팎). **테스트는 네트워크를 쓰면 안 된다.**
   `requests`, `app.musicbrainz.MusicBrainz`, ListenBrainz 요청 함수를 가짜로 바꿔서 테스트한다 (`tests/test_musicbrainz_fallbacks.py`, `tests/test_listenbrainz_meta.py` 참고).
   외부 연결이 0건인지는 `socket.socket.connect` 를 막고 전체 테스트를 돌려 확인한다.
+- 회귀 안전망: `tests/test_endpoint_smoke.py`(모든 GET 엔드포인트를 빈·없음·700행·Apple 만 데이터로 순회), `tests/test_pipeline_golden.py`(전처리→통일→이중 기록 정리 결과 고정), `tests/test_timezone_golden.py`(분석 결과 고정). 규칙을 일부러 바꿔서 고정값이 달라지면 하니스(`tests/*_harness.py`)로 다시 뽑고 이유를 커밋 메시지에 적는다. 새 GET 엔드포인트는 스모크 테스트가 자동으로 부른다.
 - 프런트 타입 검사: `cd frontend && npx tsc --noEmit -p tsconfig.app.json`
 - 앱 실행: `./start.command` (백엔드 8000, 프런트 5173). 코드를 고친 뒤에는 서버를 다시 켜야 반영된다.
 
@@ -51,7 +52,7 @@
 ## 비밀·개인 정보
 
 - `.env` 에 `LISTENBRAINZ_TOKEN`, `LASTFM_API_KEY` 등이 있다. **출력·로그·커밋·테스트 픽스처에 넣지 않는다.** 커밋 전에 diff 에서 토큰 문자열을 검사한다.
-- `data/`, `예시/`, Apple 내보내기 파일, 개인 청취 CSV 는 커밋하지 않는다. `config/*.txt` 는 지금 개인 규칙이 들어 있다 (분리 작업이 남아 있음, `docs/handoff.md`).
+- `data/`, `예시/`, Apple 내보내기 파일, 개인 청취 CSV 는 커밋하지 않는다. 사용자 규칙(아티스트·제목 병합, 앨범 연도, 별칭 등)은 `data/rules/` 에 있고(gitignore) 경로는 `backend/app/rules.py` 의 `rules.path()` 하나로만 구한다. `config/defaults/` 는 형식 설명(주석)과 범용 기본값만 담는 배포용이라 개인 규칙을 넣지 않는다 (`tests/test_rules.py` 가 지킨다).
 
 ## 코드 스타일
 

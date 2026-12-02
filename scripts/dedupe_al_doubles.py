@@ -351,6 +351,6 @@ def main():
 
 
 if __name__ == "__main__":
-    from csv_backup import data_lock
-    with data_lock():
+    from csv_backup import argv_data_dir, data_lock
+    with data_lock(argv_data_dir()):
         main()

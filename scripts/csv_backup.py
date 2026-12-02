@@ -35,6 +35,20 @@ class DataLockTimeout(Exception):
     pass
 
 
+def argv_data_dir(argv=None):
+    """명령줄의 --data-dir (또는 --data-dir=경로) 값. 없으면 None (= 기본 data 폴더).
+    잠금은 인자를 해석하기 전에 잡으므로, 스크립트가 처리하는 폴더 옆에 잠금 파일이 놓이도록 미리 들여다본다
+    (테스트처럼 다른 폴더를 줄 때 진짜 data/scrobbles.lock 을 잡지 않게)."""
+    import sys
+    args = list(sys.argv[1:] if argv is None else argv)
+    for i, a in enumerate(args):
+        if a == "--data-dir" and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--data-dir="):
+            return a.split("=", 1)[1]
+    return None
+
+
 @contextlib.contextmanager
 def data_lock(data_dir=None, timeout: float = 120.0):
     """스크로블 CSV 를 읽고-고치고-쓰는 동안 잡는 공용 잠금 (data/scrobbles.lock).

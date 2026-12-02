@@ -1,0 +1,106 @@
+{
+ "_files": [
+  "al_double_candidates.csv",
+  "al_double_log.csv",
+  "al_double_state.json",
+  "artist_normalize_log.csv",
+  "preprocess_durations.json",
+  "preprocess_removed.csv",
+  "preprocess_state.json",
+  "scrobbles.lock",
+  "tester_scrobbles.csv",
+  "title_normalize_log.csv"
+ ],
+ "_rows_after": [
+  [
+   "1775952100",
+   "Echo",
+   "Edge",
+   "Edge Song",
+   "A"
+  ],
+  [
+   "1775829500",
+   "Echo",
+   "Edge",
+   "Edge Song",
+   "B"
+  ],
+  [
+   "1775829200",
+   "Echo",
+   "Edge",
+   "Edge Song",
+   "B"
+  ],
+  [
+   "1775819200",
+   "Alpha",
+   "Dusk",
+   "Dusk Song",
+   "M"
+  ],
+  [
+   "1775809200",
+   "Bravo",
+   "Blue",
+   "Blue Hour",
+   "A"
+  ],
+  [
+   "1775791200",
+   "Bravo",
+   "Blue",
+   "Blue Hour",
+   "L"
+  ],
+  [
+   "1775789200",
+   "Charlie",
+   "Cold",
+   "Live Bootleg",
+   "L"
+  ],
+  [
+   "1775786400",
+   "Alpha",
+   "Dusk",
+   "Loop Song",
+   "L"
+  ],
+  [
+   "1775782800",
+   "Alpha",
+   "Dawn",
+   "Dawn Song",
+   "A"
+  ]
+ ],
+ "_sources_after": {
+  "A": 4,
+  "B": 5,
+  "L": 15,
+  "M": 2
+ },
+ "history:artists:exit": 0,
+ "history:artists:json": "6cac84cf2760cb7e",
+ "history:csv": "17:06e958853e3d5db0",
+ "history:preprocess:exit": 0,
+ "history:preprocess:json": "2d5148bddab8cb3d",
+ "history:titles:exit": 0,
+ "history:titles:json": "912812a09a0d68bf",
+ "new:al_double_candidates.csv": "2:20a7ee4013f57a17",
+ "new:al_double_log.csv": "1:3e36b79b52227ef0",
+ "new:artist_normalize_log.csv": "1:e918c2eb73e7e8cc",
+ "new:artists:exit": 0,
+ "new:artists:json": "6f53750f3bc20083",
+ "new:csv": "26:2de8a21c5109a20b",
+ "new:doubles:exit": 0,
+ "new:doubles:json": "bc659b060b62b8e8",
+ "new:preprocess:exit": 0,
+ "new:preprocess:json": "de9f82d300cfa53a",
+ "new:preprocess_removed.csv": "6:18fadc48d540d8d4",
+ "new:title_normalize_log.csv": "2:95cf778a1d71cb54",
+ "new:titles:exit": 0,
+ "new:titles:json": "e00422da16802d92"
+}

@@ -1484,6 +1484,8 @@ def ai_prompt(start: str | None = None, end: str | None = None):
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
+    if len(df) == 0:
+        return {"error": "선택한 기간에 기록이 없어서 프롬프트를 만들 수 없어요."}      # 예전에는 빈 데이터에서 서버 오류(500)가 났다
     prompt_text = build_ai_prompt(df)
     return {"prompt": prompt_text}
 
@@ -1526,6 +1528,8 @@ def ai_prompt_periods(period: str = "month"):
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
+    if len(df) == 0:
+        return {"periods": []}
     return {"periods": list_periods(df, period)}
 
 

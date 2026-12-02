@@ -99,5 +99,14 @@ class CsvBackupTest(unittest.TestCase):
         self.assertEqual(csv_backup.list_backups(self.csv), [])
 
 
+class ArgvDataDirTest(unittest.TestCase):
+    def test_reads_data_dir_from_the_command_line(self):
+        from csv_backup import argv_data_dir
+        self.assertEqual(argv_data_dir(["--apply", "--data-dir", "/tmp/x", "--json"]), "/tmp/x")
+        self.assertEqual(argv_data_dir(["--data-dir=/tmp/y"]), "/tmp/y")
+        self.assertIsNone(argv_data_dir(["--apply"]))
+        self.assertIsNone(argv_data_dir(["--data-dir"]))                    # 값이 없으면 기본 폴더
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -100,14 +100,15 @@ python3 scripts/csv_backup.py restore 파일이름 [--apply]     # 그 백업으
 
 ## 폰에서 보기
 
-같은 Wi-Fi에 연결된 폰 브라우저에서 앱을 열 수 있습니다.
+서버를 켜기만 하면(`./start.command`) 같은 Wi-Fi에 연결된 폰 브라우저에서도 앱을 열 수 있습니다. 서버가 0.0.0.0 으로 열리고, 시작할 때 폰 접속 주소(`http://<맥 IP>:5173`)를 보여 줍니다 (`brew install qrencode` 가 있으면 QR 코드도 보여 줍니다). 폰 전용 실행 명령은 없습니다.
 
 ```bash
-./start_phone.command    # (= ./start.command --lan) 서버를 0.0.0.0 으로 열고 폰 접속 주소(http://<맥 IP>:5173)를 출력합니다
+./start.command           # 이 맥 + 같은 Wi-Fi의 폰
+./start.command --local   # 이 맥에서만 (폰 접속 닫기)
 ```
 
 - 프런트엔드는 접속한 주소의 호스트에 맞춰 `:8000` 백엔드를 자동으로 찾습니다. 다른 주소를 쓰려면 `frontend/.env` 에 `VITE_API_URL` 을 지정하세요.
-- 인증이 없습니다. 같은 Wi-Fi의 모든 기기가 "최신 스크롭 불러오기" 같은 기능을 쓸 수 있으니 공용 Wi-Fi에서는 켜지 마세요. 기본(`./start.command`)은 이 맥에서만 접속됩니다.
+- 인증이 없습니다. 같은 Wi-Fi의 모든 기기가 "최신 스크롭 불러오기" 같은 기능을 쓸 수 있으니 공용 Wi-Fi에서는 `./start.command --local` 로 켜세요. 백엔드는 이 맥과 같은 Wi-Fi의 사설 주소(10.x, 172.16~31.x, 192.168.x, *.local)에서 온 요청만 받고, 다른 웹사이트가 보낸 쓰기 요청과 낯선 Host 는 막습니다.
 - 폰 Safari에서 "홈 화면에 추가"를 누르면 앱처럼 전체 화면으로 열립니다 (PWA 매니페스트 포함).
 
 ## Apple Music 데이터 (선택)

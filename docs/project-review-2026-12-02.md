@@ -16,7 +16,7 @@
 | callData 부분 실패·L 기준 시각·오류 코드·원자적 쓰기 | ✅ | `scripts/callData.py`, `tests/test_calldata.py` |
 | 라이브러리에 없는 곡을 로그 규칙으로 지움 (일반화 치명) | ✅ 기본은 보류(`unknown_to_library`), `.env` `PREPROCESS_UNKNOWN_TRACKS=judge` 로 예전 동작 | `scripts/preprocess.py`, `detect_fake_scrobbles.CatalogIndex.knows` |
 | 상태 파일 없으면 매번 "전처리 실패", `FROZEN_INIT_UTS` 개인 상수 | ✅ 자동 생성(그때까지는 처리 완료), 상수 제거 | `scripts/preprocess.py` |
-| CORS `*`·CSRF·DNS 리바인딩 | ✅ 허용 출처만 CORS, 다른 사이트의 쓰기 요청 403, 낯선 Host 400 (`--lan` 이면 사설 IP 허용) | `backend/app/security.py` |
+| CORS `*`·CSRF·DNS 리바인딩 | ✅ 허용 출처만 CORS, 다른 사이트의 쓰기 요청 403, 낯선 Host 400 (`./start.command` 는 기본으로 사설 IP 허용, `--local` 이면 이 컴퓨터만) | `backend/app/security.py` |
 | `USERNAME` 이 Windows 로그인 이름과 충돌 | ✅ `LASTFM_USERNAME` (옛 `USERNAME` 은 .env 에서만 읽고 저장 시 옮김) | `backend/app/env_config.py` |
 | 서버·스크립트가 서로 다른 CSV 를 볼 수 있음 | ✅ 공용 규칙, 여러 개면 오류(`DATA_CSV` 로 지정) | `backend/app/data_file.py` |
 | 쓰기 작업 사이 잠금 없음 | ✅ `data/scrobbles.lock` 공용 잠금 (스크립트 전체 + 서버의 직접 쓰기) | `scripts/csv_backup.data_lock` |

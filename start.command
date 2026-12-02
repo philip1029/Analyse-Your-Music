@@ -1,16 +1,20 @@
 #!/bin/bash
 # Analyse Your Music - 백엔드 + 프론트엔드 서버를 한 번에 띄우는 스크립트
 # Finder에서 더블클릭하거나 터미널에서 ./start.command 로 실행
+# 기본으로 같은 Wi-Fi의 폰/태블릿에서도 접속할 수 있게 서버를 열고, 접속 주소를 보여 준다.
+# 이 컴퓨터에서만 쓰려면: ./start.command --local
 
 set -e
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 
-# --lan 을 주면 같은 Wi-Fi의 폰/태블릿에서도 접속할 수 있게 서버를 연다 (인증이 없으니 집 Wi-Fi에서만 쓸 것)
-HOST="127.0.0.1"
-if [ "$1" = "--lan" ]; then
-  HOST="0.0.0.0"
+# 기본: 같은 Wi-Fi의 폰/태블릿에서도 접속할 수 있게 연다 (인증이 없으니 집 같은 믿을 수 있는 Wi-Fi에서만 쓸 것).
+# --local 을 주면 이 컴퓨터(localhost)에서만 접속할 수 있다.
+HOST="0.0.0.0"
+if [ "$1" = "--local" ]; then
+  HOST="127.0.0.1"
+else
   export AYM_LAN=1          # 백엔드가 같은 Wi-Fi(사설 IP)에서 온 화면의 요청도 받게 한다 (backend/app/security.py)
 fi
 
@@ -78,9 +82,17 @@ echo "프론트엔드 서버 시작 → http://localhost:5173"
 FRONTEND_PID=$!
 
 if [ "$HOST" = "0.0.0.0" ]; then
-  LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || true)"
+  LAN_IP="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
   echo ""
-  echo "📱 폰에서 접속: http://${LAN_IP:-<이 맥의 IP>}:5173  (같은 Wi-Fi에 연결돼 있어야 합니다)"
+  if [ -n "$LAN_IP" ]; then
+    echo "📱 폰에서 접속: http://$LAN_IP:5173  (같은 Wi-Fi에 연결돼 있어야 합니다)"
+    echo "   ※ 인증이 없으니 집 같은 믿을 수 있는 Wi-Fi에서만 쓰세요. 이 컴퓨터에서만 쓰려면 ./start.command --local"
+    if command -v qrencode >/dev/null 2>&1; then
+      qrencode -t ANSIUTF8 "http://$LAN_IP:5173"   # brew install qrencode 가 있으면 QR 코드로도 보여 준다
+    fi
+  else
+    echo "📱 Wi-Fi 주소를 찾지 못했어요. 맥이 Wi-Fi(또는 공유기)에 연결돼 있으면 폰에서 http://<이 맥의 IP>:5173 으로 접속할 수 있어요."
+  fi
 fi
 
 sleep 3

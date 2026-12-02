@@ -12,7 +12,7 @@
   외부 연결이 0건인지는 `socket.socket.connect` 를 막고 전체 테스트를 돌려 확인한다.
 - 회귀 안전망: `tests/test_endpoint_smoke.py`(모든 GET 엔드포인트를 빈·없음·700행·Apple 만 데이터로 순회), `tests/test_pipeline_golden.py`(전처리→통일→이중 기록 정리 결과 고정), `tests/test_timezone_golden.py`(분석 결과 고정). 규칙을 일부러 바꿔서 고정값이 달라지면 하니스(`tests/*_harness.py`)로 다시 뽑고 이유를 커밋 메시지에 적는다. 새 GET 엔드포인트는 스모크 테스트가 자동으로 부른다.
 - 프런트 타입 검사: `cd frontend && npx tsc --noEmit -p tsconfig.app.json`
-- 앱 실행: `./start.command` (백엔드 8000, 프런트 5173). 코드를 고친 뒤에는 서버를 다시 켜야 반영된다.
+- 앱 실행: `./start.command` (백엔드 8000, 프런트 5173). 기본으로 같은 Wi-Fi의 폰에서도 접속된다 (이 컴퓨터에서만: `./start.command --local`). 폰 전용 실행 명령은 없다. 코드를 고친 뒤에는 서버를 다시 켜야 반영된다.
 
 ## 데이터 안전 (가장 중요)
 

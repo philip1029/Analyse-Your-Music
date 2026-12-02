@@ -41,11 +41,12 @@ sys.path.insert(0, str(ROOT / "backend"))
 import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.analysis.keys import name_key  # noqa: E402
 from app import timeutil  # noqa: E402
 
-GAP_S = 30                 # 추정 재생 사이의 여유 (곡 길이에 더한다)
-DEFAULT_DURATION_S = 240   # 길이를 모를 때
+GAP_S = ps.get("local_play_gap_s")                         # 추정 재생 사이의 여유 (곡 길이에 더한다) (기본 30)
+DEFAULT_DURATION_S = ps.get("local_play_default_duration_s")   # 길이를 모를 때 (기본 240)
 LOG_FIELDS = ["uts", "utc_time", "artist", "album", "track", "estimated", "rule", "added_at"]
 CANDIDATE_FIELDS = ["uts", "kst_time", "artist", "album", "track", "estimated"]
 REASONS = ["not_local", "already_recorded", "before_range"]

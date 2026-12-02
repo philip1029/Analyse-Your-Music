@@ -66,12 +66,16 @@ import csv
 import json
 import os
 import plistlib
+import sys
 import zipfile
 from collections import defaultdict
 from datetime import datetime, timezone
 
-POS_TOL_MS = 3000     # 위치 연속성 허용 오차 (ms)
-TIME_GAP_TOL_SEC = 1800  # 세션으로 묶을 최대 시간 간격 (초)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
+
+POS_TOL_MS = ps.get("apple_session_pos_tol_ms")           # 위치 연속성 허용 오차 (ms) (기본 3000)
+TIME_GAP_TOL_SEC = ps.get("apple_session_time_gap_sec")   # 세션으로 묶을 최대 시간 간격 (초) (기본 1800)
 
 
 def parse_ts(s):

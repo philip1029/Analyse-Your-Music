@@ -71,10 +71,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app import timeutil  # noqa: E402  (날짜를 가르는 시간대: .env 의 TIMEZONE)
 
-MAX_LOOP_GAP_SECONDS = 3600      # 이보다 긴 간격은 "반복 재생"으로 보지 않음
-DURATION_TOLERANCE_SECONDS = 2   # 간격과 곡 길이를 비교할 때 허용 오차
+MAX_LOOP_GAP_SECONDS = ps.get("max_loop_gap_seconds")            # 이보다 긴 간격은 "반복 재생"으로 보지 않음 (기본 3600)
+DURATION_TOLERANCE_SECONDS = ps.get("duration_tolerance_seconds")    # 간격과 곡 길이를 비교할 때 허용 오차 (기본 2)
 
 
 # ---------------------------------------------------------------------------

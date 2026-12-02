@@ -51,12 +51,13 @@ sys.path.insert(0, str(ROOT / "backend"))
 import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.analysis.keys import name_key  # noqa: E402
 from app import timeutil  # noqa: E402
 
-HOLD_WINDOW = 1800                  # L 시각 앞뒤 이 초 안에 Apple 재생이 없으면 보류
-EDGE = 5                            # "다른 곡 재생 중" 판정에서 세션 시작·끝 여유(초)
-CLAIM = 60                          # A 행이 이 초 안의 Apple 세션을 기록한 것으로 본다 (A 는 세션 시작 시각으로 만든다)
+HOLD_WINDOW = ps.get("al_hold_window")   # L 시각 앞뒤 이 초 안에 Apple 재생이 없으면 보류 (기본 1800)
+EDGE = ps.get("al_edge")                 # "다른 곡 재생 중" 판정에서 세션 시작·끝 여유(초) (기본 5)
+CLAIM = ps.get("al_claim")               # A 행이 이 초 안의 Apple 세션을 기록한 것으로 본다 (A 는 세션 시작 시각으로 만든다) (기본 60)
 CANDIDATE_FIELDS = ["action", "reason", "uts", "kst_time", "artist", "album", "track", "source", "nearest_a_uts", "gap_to_a_s",
                     "day_ours", "day_apple_sessions"]
 LOG_FIELDS = ["uts", "utc_time", "artist", "album", "track", "source", "reason", "nearest_a_uts", "gap_to_a_s", "removed_at"]

@@ -82,6 +82,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.data_file import find_scrobble_csv  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from sources import is_baseline  # noqa: E402
@@ -90,8 +91,8 @@ import detect_fake_scrobbles as det  # noqa: E402
 ROOT = SCRIPT_DIR.parent
 DEFAULT_DATA_DIR = ROOT / "data"
 
-CONTEXT_SECONDS = 7200            # run/충돌 판정에 쓰는 앞쪽 문맥 범위
-CLASH_TOLERANCE = 3               # 다른 곡이 같은 초로 보는 허용 오차(초)
+CONTEXT_SECONDS = ps.get("context_seconds")        # run/충돌 판정에 쓰는 앞쪽 문맥 범위 (기본 7200)
+CLASH_TOLERANCE = ps.get("clash_tolerance")        # 다른 곡이 같은 초로 보는 허용 오차(초) (기본 3)
 DURATION_TOLERANCE = det.DURATION_TOLERANCE_SECONDS
 LEDGER_FIELDS = ["uts", "utc_time", "artist", "album", "track", "source",
                  "rule", "confidence", "detail", "removed_at"]
@@ -406,7 +407,9 @@ def main():
     log, xml_map, reinstated = None, {}, []
     if args.library_xml and not args.apple_dir:
         xml_map = det.load_library_durations(args.library_xml)
-    if args.apple_dir:
+    if args.apple_dir and not ps.get("log_rules"):
+        print("pipeline.txt 의 log_rules = 0: Apple 재생 로그 규칙을 끄고 완전 중복·충돌 규칙만 적용합니다.", file=sys.stderr)
+    if args.apple_dir and ps.get("log_rules"):
         first_pass = {r["track"] for r in rows if is_baseline(r["source"])}      # 로그에서 모을 곡 범위
         log, xml_map = load_log(args.apple_dir, args.library_xml, first_pass)
         log["catalog"] = None

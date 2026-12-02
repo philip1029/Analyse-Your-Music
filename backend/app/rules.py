@@ -31,6 +31,7 @@ RULE_FILES = [
     "title_merge.txt",
     "fun_words.txt",
     "recommend.txt",
+    "pipeline.txt",
 ]
 GENERATED_FILES = ["artist_canonical.txt"]          # 규칙이 아니라 스크립트가 만드는 결과: data/ 에 둔다
 

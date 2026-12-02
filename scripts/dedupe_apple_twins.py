@@ -36,10 +36,11 @@ import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
 
+from app import pipeline_settings as ps  # noqa: E402  (기준값: data/rules/pipeline.txt)
 from app.analysis.keys import name_key  # noqa: E402
 from app import timeutil  # noqa: E402
 
-DEFAULT_MAX_GAP = 120
+DEFAULT_MAX_GAP = ps.get("apple_twins_max_gap")      # 같은 재생으로 볼 최대 시간 차이(초) (기본 120)
 CANDIDATE_FIELDS = ["a_uts", "l_uts", "diff_s", "kst_time", "artist", "track", "a_album", "l_album"]
 LOG_FIELDS = ["a_uts", "l_uts", "diff_s", "artist", "a_album", "l_album", "track", "removed_at"]
 

@@ -24,7 +24,9 @@
 | Last.fm 에 기대는 곡 길이·태그·커버 → MusicBrainz 등으로 | ✅ ListenBrainz 매핑 → Last.fm → MusicBrainz 검색 / Cover Art Archive 순 | `backend/app/listenbrainz_meta.py`, `backend/app/musicbrainz.py`, `scripts/fill_from_listenbrainz.py` |
 | 설정 화면에서 ListenBrainz 토큰·유저네임 입력 (`.env` 를 손으로 고치던 것) | ✅ 토큰은 저장 뒤 화면·응답에 다시 나오지 않고(설정됨/안 됨만), "토큰 확인" 버튼이 `validate-token` 으로 확인, 토큰 지우기 지원. 저장하면 서버를 다시 켜지 않아도 새로고침이 ListenBrainz 에서 받는다 | `backend/app/env_config.py`, `main.py`(`/api/config`, `/api/listenbrainz/validate`), `frontend/src/App.tsx`, `tests/test_env_config.py` |
 | 시간대 설정, 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사 | ⏳ | |
-| `install-deps`·`debug` 엔드포인트 정리, 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |
+| `install-deps`·`debug/empty-album` 엔드포인트 제거 (설정 화면의 "의존 모듈 설치" 버튼 포함), `update-apply` 쓰기 보호 확인 | ✅ 두 엔드포인트와 `deps_install.py` 삭제. `update-apply` 는 POST 전용이고 다른 사이트·낯선 Host 요청은 핸들러 전에 막힌다는 걸 테스트로 고정 | `backend/app/main.py`, `frontend/src/App.tsx`, `tests/test_endpoint_protection.py` |
+| `cache/invalidate-aliases` 정리 | ✅ 엔드포인트와 데이터 구역 버튼을 없애고 `scripts/invalidate_alias_cache.py` 로 옮김 (기본 dry-run, `--apply`, `--json`) | `backend/app/lastfm/client.py`, `scripts/invalidate_alias_cache.py`, `tests/test_invalidate_alias_cache.py` |
+| 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |
 
 ---
 

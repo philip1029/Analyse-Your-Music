@@ -153,20 +153,24 @@ def get_artist_top_tags(artist_name: str, api_key: str | None = None, mb=None) -
     _write_cache(cache_path, cleaned_tags)
     return cleaned_tags
 
-def invalidate_aliased_cache() -> list[str]:
-    """
-    alias 파일에 등록된 아티스트들의 캐시 파일을 전부 지운다.
-    (원본 이름 기준 캐시, 교체된 이름 기준 캐시 둘 다 지워서 확실하게 재요청되도록 함)
-    지워진 파일 이름 목록을 반환한다.
-    """
-    aliases = load_artist_aliases()
-    deleted = []
-
-    for original_name, replacement_name in aliases.items():
+def aliased_cache_files() -> list[Path]:
+    """alias 파일에 등록된 아티스트들의 태그 캐시 파일 중 지금 있는 것 (원본 이름 기준, 교체된 이름 기준 둘 다). 지우지 않는다."""
+    found: dict[str, Path] = {}
+    for original_name, replacement_name in load_artist_aliases().items():
         for name in (original_name, replacement_name):
             cache_path = CACHE_DIR / f"{_slugify(name)}.json"
             if cache_path.exists():
-                cache_path.unlink()
-                deleted.append(cache_path.name)
+                found[cache_path.name] = cache_path
+    return list(found.values())
 
+
+def invalidate_aliased_cache() -> list[str]:
+    """
+    alias 파일에 등록된 아티스트들의 캐시 파일을 전부 지운다 (원본·교체 이름 둘 다, 확실하게 재요청되도록).
+    지워진 파일 이름 목록을 반환한다. 화면 버튼은 없고 scripts/invalidate_alias_cache.py 가 쓴다.
+    """
+    deleted = []
+    for cache_path in aliased_cache_files():
+        cache_path.unlink()
+        deleted.append(cache_path.name)
     return deleted

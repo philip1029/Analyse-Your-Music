@@ -16,7 +16,6 @@ from dotenv import load_dotenv
 from app.analysis.ai_prompt import build_ai_prompt
 from app.analysis.ai_prompt_period import build_period_prompt, list_periods
 from app.analysis.discovery import compute_discovery, get_discovery_timeline
-from app.lastfm.client import invalidate_aliased_cache
 from app.lastfm.album_art import get_album_art
 from app.lastfm import cover_overrides
 from app.analysis.cover_audit import audit_albums, check_unchecked
@@ -54,7 +53,6 @@ from app.analysis import selection
 from app.analysis import favorites
 from app.analysis.fun_facts import KST, build_facts
 from app.env_config import get_config_status, lastfm_username, listenbrainz_configured, save_config, validate_listenbrainz_token
-from app.deps_install import install_deps
 from app.data_file import DataFileError, find_scrobble_csv
 from app import security
 
@@ -135,9 +133,8 @@ def get_filtered_df(start: str | None, end: str | None) -> pd.DataFrame | None:
     # AttributeError가 나거나 JSON 직렬화 시 "Out of range float values are not
     # JSON compliant: nan" 오류가 난다. 실제 분석/화면용 데이터는 여기서 한 번에
     # 빈 문자열로 정리해서, 이 함수를 쓰는 모든 엔드포인트가 안전하게 문자열로
-    # 다룰 수 있게 한다. (원본 결측치 자체를 보고 싶은 /api/validate,
-    # /api/debug/empty-album은 get_filtered_df를 쓰지 않고 load_csv_safely를
-    # 직접 불러서 원본 NaN을 그대로 본다.)
+    # 다룰 수 있게 한다. (원본 결측치 자체를 보고 싶은 /api/validate는
+    # get_filtered_df를 쓰지 않고 load_csv_safely를 직접 불러서 원본 NaN을 그대로 본다.)
     df = filter_by_date_range(df, start, end)
     return df
 
@@ -211,11 +208,6 @@ def apple_files_import(body: AppleImportBody):
     except ValueError as e:
         return {"error": str(e)}
     return {**result, **apple_files.checklist(folder)}
-
-
-@app.post("/api/install-deps")
-def install_deps_endpoint():
-    return install_deps()
 
 
 @app.get("/api/stats")
@@ -959,21 +951,6 @@ def diversity(start: str | None = None, end: str | None = None):
 
     result = compute_diversity(df)
     return result
-
-@app.get("/api/debug/empty-album")
-def debug_empty_album():
-    csv_path = find_scrobble_csv(DATA_DIR)
-    if csv_path is None:
-        return {"error": "no csv"}
-    df = load_csv_safely(csv_path)
-    empty_rows = df[df["album"].isna() | (df["album"] == "")]
-    empty_rows = empty_rows.fillna("")  # NaN을 빈 문자열로 변환
-    return empty_rows.to_dict(orient="records")
-
-@app.post("/api/cache/invalidate-aliases")
-def cache_invalidate_aliases():
-    deleted = invalidate_aliased_cache()
-    return {"deleted_files": deleted, "count": len(deleted)}
 
 @app.get("/api/artist-missing")
 def artist_missing(limit: int = 200):

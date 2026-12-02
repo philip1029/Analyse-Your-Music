@@ -73,12 +73,12 @@
      반복 재생 트랙은 10회 이상 기준).
   - 기간 드롭다운은 최신순이며 기본값은 가장 최근에 **끝난** 기간. 기록이 기간 끝까지 닿지 않으면 "일부 기간"으로 표시하고 일평균 비교를 안내한다.
   - 새벽 3시간 이상 끊김 없는 세션에는 "자는 동안 켜져 있던 기록일 수 있음" 주석을 붙인다.
-- **데이터 상태**: 총 행 수, 검증 경고 목록(빈 artist/album 개수, 잘못된 utc_time/uts, 미래 시각 등), "매핑된 아티스트 캐시 초기화" 버튼.
+- **데이터 상태**: 총 행 수, 검증 경고 목록(빈 artist/album 개수, 잘못된 utc_time/uts, 미래 시각 등).
 
 ## 4. 백엔드 API (FastAPI)
 `/api/health`, `/api/stats`, `/api/listening/{hourly|weekday|monthly|yearly|daily|day}`, `/api/music/top?category=artist|track|album&limit=`,
 `/api/discovery/{summary|timeline}`, `/api/taste/{artists|tag-distribution|evolution?mode=fixed|dynamic}`, `POST /api/taste/cache-fetch`,
-`/api/diversity`, `/api/validate`, `POST /api/refresh`, `POST /api/cache/invalidate-aliases`, `/api/debug/empty-album`,
+`/api/diversity`, `/api/validate`, `POST /api/refresh`,
 `/api/ai-prompt`, `/api/ai-prompt/periods?period=`, `/api/ai-prompt/period?period=year|month|week&anchor=`.
 - 대부분 `start`/`end` 쿼리로 기간 필터. 데이터 로딩 시 빈 값 정리, `uts+artist+track` 완전 중복 제거를 공통으로 수행한다.
 - 인증·사용자 구분은 없음(로컬 전용). 요청마다 CSV를 읽어서 계산하며 별도 DB·캐시 계층은 없다(태그 캐시 제외).

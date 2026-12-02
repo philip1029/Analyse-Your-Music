@@ -713,9 +713,6 @@ const handleCopyPrompt = () => {
     goTo("music", "library");
   };
 
-  const [invalidating, setInvalidating] = useState(false);
-  const [invalidateMessage, setInvalidateMessage] = useState<string | null>(null);
-
   const [configStatus, setConfigStatus] = useState<{ has_api_key: boolean; username: string; has_listenbrainz_token?: boolean; listenbrainz_username?: string; apple_dir?: string; apple_files?: Record<string, boolean> } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [usernameInput, setUsernameInput] = useState("");
@@ -726,9 +723,6 @@ const handleCopyPrompt = () => {
   const [appleDirInput, setAppleDirInput] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMessage, setConfigMessage] = useState<string | null>(null);
-
-  const [installingDeps, setInstallingDeps] = useState(false);
-  const [installMessage, setInstallMessage] = useState<string | null>(null);
 
   // 한 페이지 구조: 구역이 화면 근처에 오면 그때 내용을 불러오고 그린다 (무거운 구역을 처음부터 다 받지 않도록).
   // reached = 한 번이라도 가까워진 구역, current = 지금 보고 있는 구역(위쪽 이동 버튼 강조용)
@@ -1026,19 +1020,6 @@ const handleCopyPrompt = () => {
     loadArtistTagsPage(1);
   }, [tasteReached, loadArtistTagsPage]);
 
-  const handleInvalidateAliasCache = () => {
-    setInvalidating(true);
-    setInvalidateMessage(null);
-
-    fetch(`${BASE_URL}/api/cache/invalidate-aliases`, { method: "POST" })
-      .then((res) => res.json())
-      .then((data) => {
-        setInvalidateMessage(`캐시 ${data.count}개 삭제됨. 페이지를 새로고침하면 다시 채워집니다.`);
-      })
-      .catch((err) => setInvalidateMessage(`에러: ${err.message}`))
-      .finally(() => setInvalidating(false));
-  };
-
   const handleSaveConfig = () => {
     setSavingConfig(true);
     setConfigMessage(null);
@@ -1109,24 +1090,6 @@ const handleCopyPrompt = () => {
       })
       .catch((err) => setLbMessage(`에러: ${err.message}`))
       .finally(() => setSavingConfig(false));
-  };
-
-  const handleInstallDeps = () => {
-    setInstallingDeps(true);
-    setInstallMessage(null);
-
-    fetch(`${BASE_URL}/api/install-deps`, { method: "POST" })
-      .then((res) => res.json())
-      .then((data: { pip: { success: boolean }; npm: { success: boolean } }) => {
-        const pipOk = data.pip.success;
-        const npmOk = data.npm.success;
-        setInstallMessage(
-          `${pipOk ? "✅" : "❌"} 백엔드 의존성 · ${npmOk ? "✅" : "❌"} 프론트엔드 의존성` +
-            (pipOk && npmOk ? " — 설치 완료" : " — 자세한 내용은 서버를 실행 중인 터미널을 확인하세요.")
-        );
-      })
-      .catch((err) => setInstallMessage(`에러: ${err.message}`))
-      .finally(() => setInstallingDeps(false));
   };
 
 
@@ -1863,12 +1826,6 @@ const handleCopyPrompt = () => {
               <AppleFiles appleDir={configStatus?.apple_dir ?? ""} />
             </div>
 
-            <div style={{ marginTop: "1.2rem", paddingTop: "1.2rem", borderTop: "1px solid rgba(128,128,128,0.25)" }}>
-              <button onClick={handleInstallDeps} disabled={installingDeps} style={{ padding: "0.5rem 1rem" }}>
-                {installingDeps ? "설치 중..." : "📦 의존 모듈 설치"}
-              </button>
-              {installMessage && <p style={{ color: "#999", margin: "0.6rem 0 0" }}>{installMessage}</p>}
-            </div>
           </section>
 
           {/* 데이터 상태 */}
@@ -1914,11 +1871,6 @@ const handleCopyPrompt = () => {
               </button>
               {cacheMessage && <p style={{ margin: "0.6rem 0 0", color: "#999" }}>{cacheMessage}</p>}
             </div>
-
-            <button onClick={handleInvalidateAliasCache} disabled={invalidating} style={{ padding: "0.5rem 1rem" }}>
-              {invalidating ? "처리 중..." : "🔄 매핑된 아티스트 캐시 초기화"}
-            </button>
-            {invalidateMessage && <p style={{ margin: "0.6rem 0 0", color: "#999" }}>{invalidateMessage}</p>}
           </section>
         </div>
           </>

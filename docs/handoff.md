@@ -24,12 +24,10 @@
 - `POST /api/listenbrainz/validate` (본문 `{token}`, 비우면 저장된 토큰): `scripts/fetch_listenbrainz.request_json` 을 재사용(User-Agent·속도 제한). 응답은 `{valid, user_name}` 또는 `{valid:false, error}`.
 - 안 한 것: 유저네임만 넣은 경우 그 유저가 있는지 확인하는 버튼은 없다 (토큰만 확인). 화면을 브라우저로 눈으로 확인하지는 않았다 (타입 검사 통과, 엔드포인트는 함수 단위 테스트).
 
-### 작업 2. 사용자 기능이 아닌 엔드포인트 정리 (작음)
-- **어디**: `backend/app/main.py` 의 `/api/install-deps`(약 204행), `/api/debug/empty-album`(약 954행), `/api/cache/invalidate-aliases`(약 964행), `/api/update-apply`(약 155행).
-- **할 일**: `install-deps`·`debug` 는 제거한다 (설치는 `start.command` 가 한다). `invalidate-aliases` 는 쓰는 화면이 있는지 확인하고, 없으면 스크립트로 옮긴다. `update-apply` 는 `backend/app/security.py` 의 쓰기 보호가 적용되는지 테스트로 확인한다.
-- **주의**: 프런트에서 부르는 곳(`frontend/src` 검색)을 같이 지운다. 테스트에서 그 엔드포인트를 부르는 곳도 정리한다.
-
-> 프롬프트: "CLAUDE.md 와 docs/handoff.md 작업 2 를 읽고 진행해 줘. 지우기 전에 프런트와 테스트에서 각 엔드포인트를 쓰는 곳을 모두 찾아서 목록부터 보여 줘."
+### 작업 2. 사용자 기능이 아닌 엔드포인트 정리 — ✅ 끝남 (2026-12-03)
+- 제거: `/api/install-deps`(+ `backend/app/deps_install.py`, 설정 화면의 "📦 의존 모듈 설치" 버튼), `/api/debug/empty-album` (프런트·테스트에서 부르는 곳 없었음).
+- `/api/cache/invalidate-aliases` 는 엔드포인트와 데이터 구역 버튼("🔄 매핑된 아티스트 캐시 초기화")을 없애고 `scripts/invalidate_alias_cache.py` 로 옮겼다. `config/artist_aliases.txt` 를 고친 뒤 옛 이름의 태그 캐시가 남아 있을 때 쓴다. 기본은 dry-run(지울 파일 목록만), `--apply` 로 지움, `--json` 은 마지막 줄에 결과 JSON. 지우는 것은 `backend/cache/artists/` 의 태그 캐시뿐이고 다음 새로고침 때 다시 채워진다. (`client.aliased_cache_files()` 를 새로 둬서 dry-run 이 지우지 않고 목록을 얻는다.)
+- `/api/update-apply`: 화면의 업데이트 버튼이 쓰므로 유지. POST 전용이고 다른 사이트·낯선 Host 요청은 핸들러 전에 막힌다는 것을 `tests/test_endpoint_protection.py` 로 고정했다. (참고: 이 엔드포인트는 `git pull origin main` 을 실행한다. 지금처럼 다른 브랜치에서 작업 중이어도 main 을 합치려 한다.)
 
 ### 작업 3. 시간대 설정 (중간, 파일 많음)
 - **왜**: `Asia/Seoul`·`KST` 가 백엔드·스크립트·프런트 27개 파일에 고정돼 있다. 다른 시간대 사용자는 하루·요일·시간대 분포가 조용히 틀린다.

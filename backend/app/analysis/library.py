@@ -27,35 +27,37 @@ def _seconds(rows: pd.DataFrame) -> int:
     return int(attach_durations(rows)["dur_sec"].fillna(0).sum()) if len(rows) else 0
 
 
-def ranked_page(df: pd.DataFrame, category: str, offset: int = 0, limit: int = 50, metric: str = "plays") -> dict:
+def ranked_page(df: pd.DataFrame, category: str, offset: int = 0, limit: int = 50, metric: str = "plays", with_seconds: bool = False) -> dict:
     """
     Last.fm 라이브러리 같은 순위 목록. 반환: 전체 항목 수(고유), 전체 재생 수, 해당 구간 항목.
     metric: "plays" 는 재생 횟수 순, "time" 은 청취 시간(재생 횟수 x 곡 길이) 순. 항목마다 count(횟수)와 seconds(시간)가 들어간다.
+    with_seconds: 횟수 순에서도 항목마다 seconds(들은 시간)를 같이 넣는다 (순위는 그대로).
     """
     by_time = metric == "time"
+    want_secs = by_time or with_seconds
     total_plays = int(len(df))
-    d = attach_durations(df) if by_time else df
+    d = attach_durations(df) if want_secs else df
 
     if category == "artist":
         sub = d[d["artist"] != ""]
         counts = sub["artist"].value_counts()
-        score = sub["dur_sec"].fillna(0).groupby(sub["artist"]).sum() if by_time else counts
+        score = sub["dur_sec"].fillna(0).groupby(sub["artist"]).sum() if want_secs else None
         order = score.sort_values(ascending=False, kind="stable") if by_time else counts
         page = order.iloc[offset: offset + limit]
         items = []
-        for n, v in page.items():
+        for n in page.index:
             item = {"name": n, "artist": None, "album": None, "count": int(counts[n])}
-            if by_time:
-                item["seconds"] = int(v)
+            if want_secs:
+                item["seconds"] = int(score[n])
             items.append(item)
         return {"category": category, "metric": metric, "total": int(len(counts)), "total_plays": total_plays, "offset": offset, "items": items}
 
     keys, reps, names = resolve_all(d, category)
     valid = keys != ""
     counts = keys[valid].value_counts()
-    if by_time:
+    if want_secs:
         secs = d.loc[valid, "dur_sec"].fillna(0).groupby(keys[valid]).sum()
-        order = secs.sort_values(ascending=False, kind="stable")
+        order = secs.sort_values(ascending=False, kind="stable") if by_time else counts
     else:
         secs, order = None, counts
     page = order.iloc[offset: offset + limit]
@@ -65,7 +67,7 @@ def ranked_page(df: pd.DataFrame, category: str, offset: int = 0, limit: int = 5
     for key in page.index:
         row = first.loc[key]
         item = {"name": row["_name"], "artist": row["_rep"] or None, "album": album_of.get(key), "count": int(counts[key])}
-        if by_time:
+        if want_secs:
             item["seconds"] = int(secs[key])
         if category == "track":
             item["duration"] = durations.get(item["artist"] or "", item["name"])

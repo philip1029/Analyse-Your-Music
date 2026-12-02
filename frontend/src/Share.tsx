@@ -13,21 +13,32 @@ const H = 1920;
 const PAD = 96;
 const FONT = '"Apple SD Gothic Neo","Pretendard","Noto Sans KR",system-ui,sans-serif';
 
-type Theme = { id: string; bg: string; fg: string; sub: string; border: string | null; accent: string };
+// 애플 뮤직 리플레이처럼 한 가지 색을 위에서 아래로 짙어지게 칠하고, 글씨는 흰색으로 둔다 (light 만 밝은 종이색)
+type Theme = { id: string; bg: string; bg2: string; fg: string; sub: string; accent: string; dark: boolean };
 
-const DARK = { bg: "#121214", fg: "#ffffff", sub: "#9a9aa2" };
+const ON_COLOR = { fg: "#ffffff", sub: "rgba(255,255,255,0.78)", accent: "#ffffff", dark: true };
 const THEMES: Theme[] = [
-  { id: "dark", ...DARK, border: "#ffffff", accent: "#ffffff" },
-  { id: "purple", ...DARK, border: "#b794f6", accent: "#b794f6" },
-  { id: "green", ...DARK, border: "#4fd1a5", accent: "#4fd1a5" },
-  { id: "blue", ...DARK, border: "#4c8dff", accent: "#4c8dff" },
-  { id: "red", ...DARK, border: "#ff5a5f", accent: "#ff5a5f" },
-  { id: "white", bg: "#ffffff", fg: "#111111", sub: "#6b6b73", border: null, accent: "#111111" },
-  { id: "lilac", bg: "#ecd4ff", fg: "#2a1740", sub: "#6b4f87", border: null, accent: "#7c3aed" },
-  { id: "mint", bg: "#c5f0dc", fg: "#0f3b2b", sub: "#3f7a63", border: null, accent: "#10b981" },
-  { id: "sky", bg: "#bcd7ff", fg: "#0e2a55", sub: "#456a9c", border: null, accent: "#2563eb" },
-  { id: "rose", bg: "#ffd9d9", fg: "#4a1414", sub: "#8f5a5a", border: null, accent: "#ef4444" },
+  { id: "violet", bg: "#6a54d6", bg2: "#3d3190", ...ON_COLOR },
+  { id: "ember", bg: "#b3573b", bg2: "#6b3322", ...ON_COLOR },
+  { id: "ocean", bg: "#2f6fe0", bg2: "#1b4088", ...ON_COLOR },
+  { id: "teal", bg: "#2f8f80", bg2: "#1a4f47", ...ON_COLOR },
+  { id: "amber", bg: "#d9762f", bg2: "#86441a", ...ON_COLOR },
+  { id: "rose", bg: "#c24a7a", bg2: "#7a2949", ...ON_COLOR },
+  { id: "graphite", bg: "#3c3c44", bg2: "#141417", ...ON_COLOR },
+  { id: "light", bg: "#f6f2ec", bg2: "#e3dbcf", fg: "#1d1d1f", sub: "#6e6e73", accent: "#fa233b", dark: false },
 ];
+
+// 로고(앱 아이콘): 그리는 도중에는 기다릴 수 없어서 미리 받아 둔다
+let logoImg: HTMLImageElement | null = null;
+const logoReady: Promise<void> = new Promise((resolve) => {
+  const i = new Image();
+  i.onload = () => {
+    logoImg = i;
+    resolve();
+  };
+  i.onerror = () => resolve();
+  i.src = "/icon-192.png";
+});
 
 type Period = "all" | "year" | "month" | "week";
 type CardType = "summary" | "top" | "clock";
@@ -56,6 +67,9 @@ type PeriodOption = { key: string; label: string; scrobbles: number; partial: bo
 
 const imageMemo = new Map<string, Promise<HTMLImageElement | null>>();
 
+// 서버가 준 커버 주소 → 실제로 받을 주소 (직접 올린 커버는 우리 서버 파일이라 바로, 외부 주소는 프록시로)
+export const imageSrc = (url: string) => (url.startsWith("/") ? `${BASE_URL}${url}` : `${BASE_URL}/api/image-proxy?url=${encodeURIComponent(url)}`);
+
 function loadImage(url: string | null): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
   let p = imageMemo.get(url);
@@ -69,14 +83,14 @@ function loadImage(url: string | null): Promise<HTMLImageElement | null> {
         resolve(null);
       };
       // 직접 올린 커버("/api/cover-file/...")는 우리 서버 파일이라 바로, 외부 주소는 프록시로 받는다
-      img.src = url.startsWith("/") ? `${BASE_URL}${url}` : `${BASE_URL}/api/image-proxy?url=${encodeURIComponent(url)}`;
+      img.src = imageSrc(url);
     });
     imageMemo.set(url, p);
   }
   return p;
 }
 
-async function coverUrl(kind: "album" | "artist", artist: string | null, album?: string | null): Promise<string | null> {
+export async function coverUrl(kind: "album" | "artist", artist: string | null, album?: string | null): Promise<string | null> {
   try {
     const path = coverPath(kind, artist, album);
     if (!path) return null;
@@ -162,7 +176,7 @@ function drawCover(ctx: Ctx, img: HTMLImageElement | null, x: number, y: number,
   if (round) {
     ctx.beginPath();
     ctx.arc(x + w / 2, y + h / 2, w / 2, 0, Math.PI * 2);
-  } else roundRectPath(ctx, x, y, w, h, 10);
+  } else roundRectPath(ctx, x, y, w, h, Math.min(28, Math.round(w * 0.12)));
   ctx.clip();
   if (img) {
     const s = Math.max(w / img.width, h / img.height);
@@ -170,7 +184,7 @@ function drawCover(ctx: Ctx, img: HTMLImageElement | null, x: number, y: number,
     const dh = img.height * s;
     ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   } else {
-    ctx.fillStyle = t.border ? "#2a2a30" : "rgba(0,0,0,0.12)";
+    ctx.fillStyle = t.dark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.12)";
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = t.sub;
     setFont(ctx, h * 0.4, 700);
@@ -182,23 +196,33 @@ function drawCover(ctx: Ctx, img: HTMLImageElement | null, x: number, y: number,
 }
 
 function frame(ctx: Ctx, t: Theme) {
-  ctx.fillStyle = t.bg;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, t.bg);
+  g.addColorStop(1, t.bg2);
+  ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  if (t.border) {
-    ctx.strokeStyle = t.border;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(36, 36, W - 72, H - 72);
-  }
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
 }
 
+// 아래 왼쪽: 앱 아이콘 + 이름
 function footer(ctx: Ctx, t: Theme) {
-  ctx.fillStyle = t.sub;
+  const size = 64;
+  const y = H - PAD - 24;
+  if (logoImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(PAD + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(logoImg, PAD, y, size, size);
+    ctx.restore();
+  }
+  ctx.fillStyle = t.fg;
+  ctx.globalAlpha = 0.9;
   setFont(ctx, 34, 700);
-  ctx.textAlign = "right";
-  ctx.fillText("Analyse Your Music", W - PAD, H - PAD + 10);
   ctx.textAlign = "left";
+  ctx.fillText("Analyse Your Music", PAD + size + 20, y + size / 2 + 12);
+  ctx.globalAlpha = 1;
 }
 
 const headerLine = (r: Report) => `${r.username ? r.username + ", " : ""}${r.range_text}`;
@@ -288,56 +312,45 @@ const loadTopAssets = (r: Report, cat: Cat, metric: Metric): Promise<Img[]> =>
     )
   );
 
+const CAT_KO: Record<Cat, string> = { artist: "아티스트", album: "앨범", track: "노래" };
+
+// 1~10위 목록: 순위 · 표지 · 이름 · "N분 · N번 · 아티스트"
 function drawTop(ctx: Ctx, r: Report, t: Theme, cat: Cat, metric: Metric, imgs: Img[]) {
   frame(ctx, t);
-  const items = r.tops[cat][metric === "time" ? "time" : "plays"];
+  const items = r.tops[cat][metric === "time" ? "time" : "plays"].slice(0, 10);
 
   ctx.fillStyle = t.sub;
   setFont(ctx, 36, 500);
   ctx.fillText(headerLine(r), PAD, PAD + 40);
   ctx.fillStyle = t.fg;
-  setFont(ctx, 110, 800);
-  ctx.fillText(`Top ${cat === "artist" ? "아티스트" : cat === "album" ? "앨범" : "트랙"}`, PAD, 330);
-  setFont(ctx, 40, 500);
+  const title = `가장 많이 들은 ${CAT_KO[cat]}`;
+  fitFont(ctx, title, W - PAD * 2, 92, 800, 56);
+  ctx.fillText(title, PAD, 320);
+  setFont(ctx, 38, 500);
   ctx.fillStyle = t.sub;
-  ctx.fillText(metric === "time" ? "청취 시간 순 (Scrobbles × 곡 길이)" : "재생 횟수 순", PAD, 400);
+  ctx.fillText(`TOP ${items.length} · ${metric === "time" ? "청취 시간 순" : "재생 횟수 순"}`, PAD, 392);
 
-  const value = (it: TopItem) => (metric === "time" ? it.seconds ?? 0 : it.count);
-  const max = Math.max(1, ...items.map(value));
-  const rowH = 230;
+  const rowH = 124;
+  const y0 = 470;
+  const size = 96;
   items.forEach((it, i) => {
-    const y = 500 + i * rowH;
+    const y = y0 + i * rowH;
     ctx.fillStyle = t.sub;
-    setFont(ctx, 50, 600);
+    setFont(ctx, 44, 700);
     ctx.textAlign = "right";
-    ctx.fillText(String(i + 1), PAD + 50, y + 100);
+    ctx.fillText(String(i + 1), PAD + 56, y + 66);
     ctx.textAlign = "left";
-    drawCover(ctx, imgs[i], PAD + 90, y, 160, 160, t, cat === "artist", it.name);
+    drawCover(ctx, imgs[i], PAD + 84, y, size, size, t, cat === "artist", it.name);
 
-    const x = PAD + 290;
+    const x = PAD + 84 + size + 28;
     const w = W - PAD - x;
     ctx.fillStyle = t.fg;
-    fitFont(ctx, it.name, w, 46, 700, 28);
-    ctx.fillText(clip(ctx, it.name, w), x, y + 52);
-    if (cat !== "artist" && it.artist) {
-      ctx.fillStyle = t.sub;
-      setFont(ctx, 32, 400);
-      ctx.fillText(clip(ctx, it.artist, w), x, y + 96);
-    }
-    // 막대 + 수치
-    const barY = y + 118;
-    const bw = Math.max(16, (w * value(it)) / max);
-    ctx.fillStyle = t.accent;
-    ctx.globalAlpha = 0.85;
-    roundRectPath(ctx, x, barY, bw, 34, 6);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    setFont(ctx, 30, 600);
-    const label = metric === "time" ? fmtHM(it.seconds ?? 0) : `${it.count.toLocaleString()}회`;
-    const lw = ctx.measureText(label).width;
-    const inside = bw + 24 + lw > w;                     // 막대가 길어 글자가 밖에 들어갈 자리가 없으면 막대 안쪽에 쓴다
-    ctx.fillStyle = inside ? t.bg : t.fg;
-    ctx.fillText(label, inside ? x + bw - lw - 12 : x + bw + 16, barY + 27);
+    fitFont(ctx, it.name, w, 40, 800, 26);
+    ctx.fillText(clip(ctx, it.name, w), x, y + 42);
+    const bits = [it.seconds ? `${Math.round(it.seconds / 60).toLocaleString()}분` : null, `${it.count.toLocaleString()}번`, cat === "artist" ? null : it.artist].filter(Boolean).join(" · ");
+    ctx.fillStyle = t.sub;
+    setFont(ctx, 30, 500);
+    ctx.fillText(clip(ctx, bits, w), x, y + 84);
   });
   footer(ctx, t);
 }
@@ -371,7 +384,7 @@ function drawClock(ctx: Ctx, r: Report, t: Theme, metric: Metric) {
   const rIn = 130;
   const rMax = 400;
   const gap = (2 * Math.PI) / 180;
-  const base = t.border ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)";
+  const base = t.dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.10)";
   data.forEach((v, h) => {
     const a0 = (h * 15 * Math.PI) / 180 - Math.PI / 2 + gap / 2;
     const a1 = ((h + 1) * 15 * Math.PI) / 180 - Math.PI / 2 - gap / 2;
@@ -657,7 +670,7 @@ function ShareDialog({ spec, onClose }: { spec: ShareSpec; onClose: () => void }
   const [card, setCard] = useState<CardType>(spec.kind === "period" ? spec.card : "summary");
   const [cat, setCat] = useState<Cat>(spec.kind === "period" ? spec.cat ?? "artist" : "artist");
   const [metric, setMetric] = useState<Metric>(spec.kind === "period" ? spec.metric ?? "plays" : "plays");
-  const [themeId, setThemeId] = useState("dark");
+  const [themeId, setThemeId] = useState("violet");
   const [report, setReport] = useState<Report | null>(null);
   const [subject, setSubject] = useState<SubjectCard | null>(null);
   const [username, setUsername] = useState<string | null>(null);
@@ -753,6 +766,7 @@ function ShareDialog({ spec, onClose }: { spec: ShareSpec; onClose: () => void }
     let cancelled = false;
     setDrawing(true);
     (async () => {
+      await logoReady;
       // 1) 이미지 받기 (여기까지는 다른 요청이 끼어들어도 괜찮다)  2) 취소되지 않았을 때만 await 없이 한 번에 그린다
       if (isPeriod && report) {
         const images = card === "summary" ? await loadSummaryAssets(report) : card === "top" ? await loadTopAssets(report, cat, metric) : [];
@@ -858,8 +872,8 @@ function ShareDialog({ spec, onClose }: { spec: ShareSpec; onClose: () => void }
                   height: 32,
                   borderRadius: "50%",
                   padding: 0,
-                  background: t.bg,
-                  border: `3px solid ${t.border ?? t.bg}`,
+                  background: `linear-gradient(180deg, ${t.bg}, ${t.bg2})`,
+                  border: t.dark ? "2px solid rgba(255,255,255,0.25)" : "2px solid rgba(0,0,0,0.2)",
                   outline: themeId === t.id ? "3px solid #8884d8" : "none",
                   outlineOffset: 2,
                   cursor: "pointer",

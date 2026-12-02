@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 // Apple Music 리플레이식 움직임: 숫자는 이전 값에서 새 값으로 굴러가고, 문장·목록은 아래에서 살짝 떠오르며 또렷해진다.
 // 움직임 줄이기 설정(prefers-reduced-motion)이면 모두 즉시 바뀐다. CSS 는 index.css 의 aym-* 클래스.
@@ -13,14 +13,18 @@ export function prefersReducedMotion(): boolean {
 
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
+// true 이면 숫자가 굴러가지 않고 처음부터 최종 값을 보여 준다 (슬라이드를 이미지로 저장할 때 쓴다)
+export const StaticMotion = createContext(false);
+
 // 처음에는 0 에서, 값이 바뀌면 지금 보이는 값에서 새 값까지 굴러간다
 export function useCountUp(target: number, duration = 800): number {
-  const [shown, setShown] = useState(() => (prefersReducedMotion() ? target : 0));
+  const isStatic = useContext(StaticMotion);
+  const [shown, setShown] = useState(() => (isStatic || prefersReducedMotion() ? target : 0));
   const current = useRef(shown);
   current.current = shown;
 
   useEffect(() => {
-    if (prefersReducedMotion() || !Number.isFinite(target)) {
+    if (isStatic || prefersReducedMotion() || !Number.isFinite(target)) {
       setShown(target);
       return;
     }
@@ -35,9 +39,9 @@ export function useCountUp(target: number, duration = 800): number {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [target, duration]);
+  }, [target, duration, isStatic]);
 
-  return shown;
+  return isStatic ? target : shown;
 }
 
 // 굴러가는 숫자. format 으로 "3,211시간 53분" 같은 표기를 줄 수 있다 (자릿수가 흔들리지 않게 고정폭 숫자).

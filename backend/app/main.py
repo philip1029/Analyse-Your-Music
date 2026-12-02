@@ -31,6 +31,7 @@ from app.analysis.search import search_library
 from app.analysis.artist_fill import apply_assignments, missing_groups
 from app.analysis import artist_merge, title_merge
 from app.analysis.listening_time import attach_durations, time_summary, weights
+from app.analysis.monthly_leaders import monthly_leaders
 from app.analysis.consistency import compute_consistency, stats_for_keys
 from app.analysis.taste import (
     get_artist_tags_page,
@@ -408,6 +409,17 @@ def listening_yearly(metric: str = "plays", start: str | None = None, end: str |
 
 
 @app.get("/api/music/top")
+@app.get("/api/overview/monthly-leaders")
+def overview_monthly_leaders(start: str | None = None, end: str | None = None, metric: str = "plays"):
+    """달마다 가장 많이 들은 아티스트. metric=plays(기본)는 재생 횟수, metric=time 은 들은 시간이 먼저."""
+    if metric not in ("plays", "time"):
+        return {"error": "metric은 plays 또는 time 이어야 합니다."}
+    df = get_filtered_df(start, end)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    return {"metric": metric, "leaders": monthly_leaders(df, metric)}
+
+
 def music_top(
     category: str = "artist",
     limit: int = 20,
@@ -1115,14 +1127,14 @@ def search(q: str = "", limit: int = 6, start: str | None = None, end: str | Non
 
 
 @app.get("/api/library/list")
-def library_list(category: str = "artist", offset: int = 0, limit: int = 50, metric: str = "plays", start: str | None = None, end: str | None = None):
+def library_list(category: str = "artist", offset: int = 0, limit: int = 50, metric: str = "plays", start: str | None = None, end: str | None = None, with_seconds: bool = False):
     """Last.fm 라이브러리 같은 순위 목록 (artist/album/track)."""
     if category not in ("artist", "album", "track"):
         return {"error": "category는 artist, album, track 중 하나여야 합니다."}
     df = get_filtered_df(start, end)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
-    return ranked_page(df, category, max(0, offset), min(max(1, limit), 200), "time" if metric == "time" else "plays")
+    return ranked_page(df, category, max(0, offset), min(max(1, limit), 200), "time" if metric == "time" else "plays", with_seconds)
 
 
 @app.get("/api/library/artist")

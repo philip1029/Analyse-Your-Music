@@ -8,7 +8,7 @@ from app.analysis.library import ranked_page
 from app.analysis.listening_time import total_seconds, weights
 from app.analysis.taste import compute_tag_distribution
 
-TOP_N = 5
+TOP_N = 10
 
 
 def _range_text(first: pd.Timestamp, last: pd.Timestamp) -> str:
@@ -39,11 +39,11 @@ def build_report_card(df_all: pd.DataFrame, period: str, anchor: str | None = No
     tops = {}
     for cat in ("artist", "album", "track"):
         tops[cat] = {
-            "plays": ranked_page(cur, cat, 0, TOP_N, "plays")["items"],
+            "plays": ranked_page(cur, cat, 0, TOP_N, "plays", with_seconds=True)["items"],
             "time": ranked_page(cur, cat, 0, TOP_N, "time")["items"],
         }
 
-    tags = [t["tag"] for t in compute_tag_distribution(named, top_n=TOP_N)["tags"]] if len(named) else []
+    tags = [t["tag"] for t in compute_tag_distribution(named, top_n=5)["tags"]] if len(named) else []
 
     day = cur["datetime_kst"].dt.strftime("%Y-%m-%d")
     per_day = weights(cur, "time").groupby(day).sum() * 60          # 초

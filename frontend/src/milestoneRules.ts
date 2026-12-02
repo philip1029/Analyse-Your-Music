@@ -65,3 +65,16 @@ export function untilText(days: number): string {
 
 export const ymd = (d: Date) => `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`;
 export const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+// from 보다 크고 to 이하인 "딱 떨어지는" 이정표 전부 (작은 것부터). 올해 넘은 이정표를 세는 데 쓴다.
+export function crossedMilestones(from: number, to: number): number[] {
+  const out: number[] = [];
+  if (!(to > from)) return out;
+  for (let p = 1; p <= to; p *= 10) {
+    for (const m of STEPS.slice(0, -1)) {
+      const t = m * p;
+      if (Number.isInteger(t) && t > from && t <= to) out.push(t);
+    }
+  }
+  return out;
+}

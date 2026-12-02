@@ -55,6 +55,8 @@ LASTFM_USERNAME=본인_last.fm_유저네임
 
 > **Last.fm API는 2026-12-01부터 Pro 구독이 있어야 기록을 읽을 수 있습니다.** Pro가 없으면 스크로블러(FastScrobbler 등)가 ListenBrainz에도 보내게 하고 `.env`에 `LISTENBRAINZ_TOKEN`을 넣으세요. 그러면 새로고침 버튼이 Last.fm 대신 ListenBrainz에서 받습니다(`scripts/fetch_listenbrainz.py`, source=`B`). Last.fm 웹에서 받은 기록 내보내기 JSON은 `scripts/import_lastfm_export.py`로 빈 구간을 채울 수 있습니다. 곡 길이·장르 태그·앨범 커버도 Last.fm을 쓸 수 없으면 키가 필요 없는 **MusicBrainz / Cover Art Archive**에서 찾습니다(초당 1회 제한이라 새로고침 뒤 백그라운드로 조금씩 채웁니다). 스크로블러가 ListenBrainz에 함께 보낸 곡 길이는 받을 때 바로 저장합니다. ListenBrainz를 쓰면 그보다 먼저, ListenBrainz가 청취마다 붙여 주는 MusicBrainz 매핑(곡·앨범·아티스트 ID)으로 곡 길이·앨범 커버·장르 태그를 한꺼번에 채웁니다(`scripts/fill_from_listenbrainz.py`, 이름이 맞는 매핑만 사용, 오래된 기록까지 다시 보려면 `--full`).
 
+> **시간대**: 하루·요일·시간대·월 통계는 `.env` 의 `TIMEZONE`(예: `Asia/Seoul`, `America/New_York`) 기준으로 가릅니다. 비우면 이 컴퓨터의 시간대를 씁니다. 바꾸면 서버를 다시 켜야 하고, 저장된 기록(UTC)은 그대로이며 통계의 날짜 구분만 달라집니다. 이름이 잘못되면 서버가 시작할 때 이유를 알려 줍니다.
+
 새로고침은 **스크로블이 먼저**입니다. 받기 → 가짜·중복 정리 → 아티스트·제목 표기 통일 → **Apple·스크로블 이중 기록 정리**까지만 기다렸다가 화면을 갱신하고, **곡 길이 → 장르 태그 → 앨범 발매연도**는 그다음에 백그라운드로 채웁니다(곡 길이 최대 60곡, 태그 최대 40명, 연도 최대 40앨범씩). 채우는 동안에는 화면 위쪽에 작은 진행 막대가 뜨고, 끝나면 무엇을 얼마나 채웠는지 알려 줍니다(새로 채운 게 있으면 "화면에 반영" 버튼). 부가 정보를 채우는 중에 새로고침을 또 누르면 같은 기록 파일을 동시에 고치지 않도록 끝날 때까지 기다리라고 알려 줍니다.
 
 ### Apple Music 재생 기록도 같이 쓰고 싶다면

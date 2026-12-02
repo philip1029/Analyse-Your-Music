@@ -5,6 +5,7 @@
 """
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis.listening_time import attach_durations
 
@@ -15,7 +16,7 @@ def monthly_leaders(df: pd.DataFrame, metric: str = "plays") -> list[dict]:
     if d.empty:
         return []
     d = attach_durations(d)
-    month = pd.to_datetime(d["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul").dt.strftime("%Y-%m")
+    month = pd.to_datetime(d["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name()).dt.strftime("%Y-%m")
     work = pd.DataFrame({"_m": month.values, "artist": d["artist"].astype(str).values, "_s": d["dur_sec"].fillna(0).values})
     g = work.groupby(["_m", "artist"]).agg(count=("artist", "size"), seconds=("_s", "sum")).reset_index()
     first, second = ("seconds", "count") if metric == "time" else ("count", "seconds")

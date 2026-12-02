@@ -47,6 +47,7 @@ from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
+from app import timeutil  # noqa: E402
 
 BEFORE, AFTER = 600, 900          # 같은 곡/앨범이 이미 기록돼 있는지 보는 창 (시작 시각 기준 초)
 OVERLAP_LEAD, OVERLAP_TAIL = 20, 10
@@ -169,16 +170,16 @@ def _utc_minute(u):
 
 
 def _kst(u):
-    from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(u, ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M")
+    """설정한 시간대(.env 의 TIMEZONE)의 시각 문자열. (이름은 옛 KST 고정 때 것을 유지한다)"""
+    return timeutil.format_uts(u, "%Y-%m-%d %H:%M")
 
 
 def main():
     ap = argparse.ArgumentParser(description="Last.fm 이 놓친 재생을 애플 로그로 채우기 (기본 dry-run)", formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=str(pp.DEFAULT_DATA_DIR))
     ap.add_argument("--apple-dir", default=None, help="Apple Music Activity 폴더 (기본: .env 의 APPLE_ACTIVITY_DIR)")
-    ap.add_argument("--since", default=None, help="YYYY-MM-DD (KST). 기본: CSV 의 Last.fm(L) 첫 기록 날짜")
-    ap.add_argument("--until", default=None, help="YYYY-MM-DD (KST). 기본: 제한 없음")
+    ap.add_argument("--since", default=None, help="YYYY-MM-DD (설정한 시간대). 기본: CSV 의 Last.fm(L) 첫 기록 날짜")
+    ap.add_argument("--until", default=None, help="YYYY-MM-DD (설정한 시간대). 기본: 제한 없음")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
 
@@ -192,8 +193,7 @@ def main():
     header, rows = pp.read_csv(csv_path)
 
     def day_uts(day, end=False):
-        t = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() - 9 * 3600     # KST 자정
-        return int(t) + (86399 if end else 0)
+        return timeutil.day_end_uts(day) if end else timeutil.day_start_uts(day)      # 설정한 시간대의 그날 0시 / 마지막 1초
 
     l_uts = [int(r["uts"]) for r in rows if r.get("source") in BASELINE_SOURCES and str(r.get("uts", "")).isdigit()]
     since = day_uts(args.since) if args.since else (min(l_uts) if l_uts else 0)

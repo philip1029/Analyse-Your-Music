@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 import pandas as pd
+from app import timeutil
 
 from app.analysis.keys import resolve_all
 from app.analysis.library import durations
@@ -15,8 +16,8 @@ DEFAULT_MIN_MONTHS = 12
 
 
 def _month_index(df: pd.DataFrame) -> pd.Series:
-    """KST 기준 월 번호 (연*12+월-1)."""
-    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    """설정한 시간대 기준 월 번호 (연*12+월-1)."""
+    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     return kst.dt.year * 12 + kst.dt.month - 1
 
 

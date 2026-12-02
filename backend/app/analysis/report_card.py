@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from app.analysis.ai_prompt_period import KST, _bounds, _prep, _slice
+from app.analysis.ai_prompt_period import _bounds, _prep, _slice
 from app.analysis.keys import unique_count
 from app.analysis.library import ranked_page
 from app.analysis.listening_time import total_seconds, weights

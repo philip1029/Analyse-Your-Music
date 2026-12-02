@@ -8,10 +8,10 @@
 import json
 import os
 import tempfile
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis.duration_store import durations
 from app.analysis.keys import name_key, resolve_all
@@ -89,7 +89,7 @@ def set_favorite(path: Path, df: pd.DataFrame, artist: str | None, track: str, f
     kept = [it for it in items if not same(it)]
     exists = len(kept) != len(items)
     if favorite and not exists:
-        kept.append({"artist": rep, "track": shown, "added": datetime.now().strftime("%Y-%m-%d")})
+        kept.append({"artist": rep, "track": shown, "added": timeutil.today().isoformat()})
         save(path, kept)
         return True
     if not favorite and exists:
@@ -100,7 +100,7 @@ def set_favorite(path: Path, df: pd.DataFrame, artist: str | None, track: str, f
 
 def list_favorites(path: Path, df: pd.DataFrame) -> list[dict]:
     """
-    좋아요한 곡 목록, 최근에 누른 순. 항목마다 현재 기록 기준의 대표 이름·아티스트와 재생 수·처음/마지막으로 들은 날(KST)을 붙인다.
+    좋아요한 곡 목록, 최근에 누른 순. 항목마다 현재 기록 기준의 대표 이름·아티스트와 재생 수·처음/마지막으로 들은 날(설정한 시간대)을 붙인다.
     artists 는 이 곡의 기록에 쓰인 모든 아티스트 표기 (화면이 곡 목록의 하트를 칠할 때 쓴다).
     """
     out = []
@@ -115,7 +115,7 @@ def list_favorites(path: Path, df: pd.DataFrame) -> list[dict]:
             continue
         _, reps, names = resolve_all(rows, "track")
         rep, shown = reps.iloc[0] or None, names.iloc[0]
-        kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+        kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
         alb = _top_album_per_key(rows, pd.Series("k", index=rows.index), {"k"}).get("k")
         artists = sorted({a for a in rows["artist"].fillna("").astype(str) if a})
         out.append({**base, "artist": rep, "name": shown, "found": True, "artists": artists, "album": alb,

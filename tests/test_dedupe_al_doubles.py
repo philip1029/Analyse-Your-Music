@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seoul_tz  # noqa: E402,F401  (서울 기준 기대값이라 시간대를 고정한다)
 
 import dedupe_al_doubles as dd  # noqa: E402
 import detect_fake_scrobbles as det  # noqa: E402

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BASE_URL } from "./config";
+import { todayStr } from "./tz";
 import { RankRow, LINE } from "./RankRow";
 import { Skeleton } from "./motion";
 
@@ -69,7 +70,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       // 서버 응답을 기다리지 않고 바로 하트를 바꾼다 (실패하면 서버가 돌려준 목록으로 되돌아간다)
       setItems((prev) =>
         favorite
-          ? [{ name, artist, artists: artist ? [artist] : [], album: null, duration: null, added: new Date().toISOString().slice(0, 10), found: false, scrobbles: 0, first_played: null, last_played: null }, ...(prev ?? [])]
+          ? [{ name, artist, artists: artist ? [artist] : [], album: null, duration: null, added: todayStr(), found: false, scrobbles: 0, first_played: null, last_played: null }, ...(prev ?? [])]
           : (prev ?? []).filter((f) => f !== current)
       );
       fetch(`${BASE_URL}/api/favorites`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ artist, track: current?.name ?? name, favorite }) })

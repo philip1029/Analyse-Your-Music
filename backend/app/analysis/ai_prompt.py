@@ -1,4 +1,5 @@
 import pandas as pd
+from app import timeutil
 from app.analysis.diversity import compute_diversity
 from app.analysis.keys import key_series, unique_count
 from app.analysis.library import ranked_page
@@ -43,7 +44,7 @@ def _top_n(df: pd.DataFrame, column: str, n: int = 10) -> list[tuple[str, int]]:
 def build_ai_prompt(df: pd.DataFrame) -> str:
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
 
     total_scrobbles = len(df)
     unique_artists = df["artist"].nunique()

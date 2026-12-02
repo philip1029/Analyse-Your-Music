@@ -1,3 +1,5 @@
+import { todayStr } from "./tz";
+
 // 초 -> "12시간 5분" (1시간 미만이면 "35분")
 export function fmtHM(seconds: number): string {
   const minutes = Math.round(seconds / 60);
@@ -30,13 +32,13 @@ export function longDate(date: string): string {
   return `${Number(m[1])}년 ${Number(m[2])}월 ${Number(m[3])}일 ${WEEKDAYS_KO[day]}요일`;
 }
 
-// "2026-03-05" -> "7개월 전" / "1년 2개월 전" / "12일 전" / "오늘". today 는 테스트용 (기본: 지금, 한국 시간 날짜 기준).
+// "2026-03-05" -> "7개월 전" / "1년 2개월 전" / "12일 전" / "오늘". today 는 테스트용 (기본: 지금, 서버가 정한 시간대의 날짜 기준).
 export function agoText(date: string, today?: string): string {
   const parse = (d: string) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
     return m ? { y: Number(m[1]), mo: Number(m[2]), d: Number(m[3]) } : null;
   };
-  const now = today ?? new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);   // KST 날짜
+  const now = today ?? todayStr();
   const a = parse(date);
   const b = parse(now);
   if (!a || !b) return "";

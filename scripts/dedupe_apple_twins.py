@@ -28,7 +28,6 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -38,6 +37,7 @@ from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
+from app import timeutil  # noqa: E402
 
 DEFAULT_MAX_GAP = 120
 CANDIDATE_FIELDS = ["a_uts", "l_uts", "diff_s", "kst_time", "artist", "track", "a_album", "l_album"]
@@ -79,7 +79,8 @@ def find_twins(rows, max_gap=DEFAULT_MAX_GAP):
 
 
 def _kst(u):
-    return datetime.fromtimestamp(int(u), ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M:%S")
+    """설정한 시간대(.env 의 TIMEZONE)의 시각 문자열. (이름은 옛 KST 고정 때 것을 유지한다)"""
+    return timeutil.format_uts(u)
 
 
 def main():

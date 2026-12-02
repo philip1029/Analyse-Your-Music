@@ -41,7 +41,7 @@ import csv
 import json
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -52,8 +52,8 @@ import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from sources import BASELINE_SOURCES  # noqa: E402
 from app.analysis.keys import name_key  # noqa: E402
+from app import timeutil  # noqa: E402
 
-KST = timezone(timedelta(hours=9))
 HOLD_WINDOW = 1800                  # L 시각 앞뒤 이 초 안에 Apple 재생이 없으면 보류
 EDGE = 5                            # "다른 곡 재생 중" 판정에서 세션 시작·끝 여유(초)
 CLAIM = 60                          # A 행이 이 초 안의 Apple 세션을 기록한 것으로 본다 (A 는 세션 시작 시각으로 만든다)
@@ -63,7 +63,8 @@ LOG_FIELDS = ["uts", "utc_time", "artist", "album", "track", "source", "reason",
 
 
 def kst_day(u):
-    return datetime.fromtimestamp(int(u), KST).strftime("%Y-%m-%d")
+    """UNIX 초가 설정한 시간대(.env 의 TIMEZONE)에서 어느 날인지. (이름은 옛 KST 고정 때 것을 유지한다)"""
+    return timeutil.day_of(u)
 
 
 def title_aliases(log_rows):
@@ -294,7 +295,7 @@ def main():
     def cand_row(action, i, info):
         r = rows[i]
         return {"action": action, "reason": info["reason"], "uts": r["uts"],
-                "kst_time": datetime.fromtimestamp(int(r["uts"]), KST).strftime("%Y-%m-%d %H:%M:%S"),
+                "kst_time": timeutil.format_uts(r["uts"]),
                 "artist": r.get("artist", ""), "album": r.get("album", ""), "track": r["track"], "source": r.get("source", ""),
                 "nearest_a_uts": info["nearest_a_uts"], "gap_to_a_s": info["gap_to_a_s"],
                 "day_ours": info["day_ours"], "day_apple_sessions": info["day_apple_sessions"]}
@@ -307,7 +308,7 @@ def main():
                     else "≤2시간" if x["gap_to_a_s"] <= 7200 else ">2시간" for _, x in remove)
     summary = {"mode": "apply" if args.apply else "dry-run", "rows_before": len(rows), "removed": 0, "held": len(hold),
                "candidates": len(remove), "stats": dict(stats), "by_month": dict(sorted(by_month.items())), "gap_to_a": dict(gap_b),
-               "apple_log_end_kst": datetime.fromtimestamp(log_end, KST).strftime("%Y-%m-%d %H:%M") if log_end else None,
+               "apple_log_end_kst": timeutil.format_uts(log_end, "%Y-%m-%d %H:%M") if log_end else None,
                "candidates_file": "al_double_candidates.csv", "backup": None}
 
     kept = rows
@@ -336,7 +337,7 @@ def main():
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))
         return
-    print(f"[{summary['mode']}] {csv_path.name} ({len(rows):,}행), Apple 로그 끝 {summary['apple_log_end_kst']} KST")
+    print(f"[{summary['mode']}] {csv_path.name} ({len(rows):,}행), Apple 로그 끝 {summary['apple_log_end_kst']} {timeutil.short()}")
     print(f"  초과가 있는 (곡, 날짜) {stats['groups_with_excess']:,}개, 초과 재생 {stats['excess_plays']:,}")
     print(f"  지울 L/B 행 {stats['remove']:,}개 (Apple 이 다른 곡 재생 중 {stats['apple_playing_other_song']:,} · "
           f"같은 곡 A 근처 {stats['near_apple_play']:,}), 보류 {stats['hold']:,}개, 초과인데 지울 후보가 없던 것 {stats['excess_left_unremoved']:,}")

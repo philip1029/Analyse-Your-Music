@@ -1,5 +1,6 @@
 import re
 import pandas as pd
+from app import timeutil
 from app.analysis.taste import load_artist_tags
 
 _HANGUL_RE = re.compile(r"[가-힣ᄀ-ᇿ㄰-㆏]")
@@ -42,7 +43,7 @@ def classify_region(artist_name: str, tags: list | None = None) -> str:
 def _with_kst(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     return df
 
 

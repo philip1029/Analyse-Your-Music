@@ -12,6 +12,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seoul_tz  # noqa: E402,F401  (서울 기준 기대값이라 시간대를 고정한다)
 
 from app.analysis import favorites  # noqa: E402
 import import_favorites  # noqa: E402

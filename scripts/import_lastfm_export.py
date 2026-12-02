@@ -27,19 +27,20 @@ import csv
 import json
 import sys
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
 from callData import last_lastfm_uts, parse_tracks, read_existing, _sort_key  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 from fetch_listenbrainz import known_play_keys, play_key  # noqa: E402
 from preprocess import find_data_csv, write_csv_atomic  # noqa: E402
+from app import timeutil  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
 DATA_DIR = ROOT / "data"
-KST = timezone(timedelta(hours=9))
 LOG_NAME = "lastfm_export_import_log.csv"
 LOG_FIELDS = ["uts", "utc_time", "artist", "album", "track", "source", "file", "added_at"]
 
@@ -92,7 +93,7 @@ def plan(tracks, existing, data_dir, since_uts):
 def main():
     ap = argparse.ArgumentParser(description="Last.fm 내보내기 JSON 으로 CSV 의 최근 빈 구간을 채운다 (기본 dry-run)")
     ap.add_argument("file", help="Last.fm 내보내기 JSON (recenttracks-*.json)")
-    ap.add_argument("--since", help="YYYY-MM-DD (한국 시간). 이 날짜부터 넣는다 (기본: CSV 의 마지막 Last.fm 기록 이후)")
+    ap.add_argument("--since", help="YYYY-MM-DD (설정한 시간대). 이 날짜부터 넣는다 (기본: CSV 의 마지막 Last.fm 기록 이후)")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
@@ -101,15 +102,15 @@ def main():
     if csv_path is None:
         raise SystemExit("data 폴더에 *_scrobbles.csv 가 없습니다.")
     header, existing = read_existing(csv_path)
-    since = (int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=KST).timestamp()) - 1 if args.since
+    since = (timeutil.day_start_uts(args.since) - 1 if args.since
              else last_lastfm_uts(existing))
     new, stats = plan(load_tracks(args.file), existing, csv_path.parent, since)
 
-    by_day = Counter(datetime.fromtimestamp(int(r["uts"]), KST).strftime("%Y-%m-%d") for r in new)
+    by_day = Counter(timeutil.day_of(r["uts"]) for r in new)
     result = {"applied": False, "file": csv_path.name, "since_uts": since, "stats": dict(stats), "by_day_kst": dict(sorted(by_day.items())),
               "backup": None}
     if not args.json:
-        start = f"{datetime.fromtimestamp(since, KST):%Y-%m-%d %H:%M} KST 이후" if since else "처음부터"
+        start = f"{timeutil.format_uts(since, '%Y-%m-%d %H:%M')} {timeutil.short()} 이후" if since else "처음부터"
         print(f"[{'apply' if args.apply else 'dry-run'}] {csv_path.name}: {start}")
         print(f"  내보내기 항목 {stats['total']:,}개 → 넣을 행 {len(new)}개, 뺀 것 "
               f"{ {k: v for k, v in stats.items() if k not in ('total', 'to_add') and v} }")

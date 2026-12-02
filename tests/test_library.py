@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seoul_tz  # noqa: E402,F401  (서울 기준 기대값이라 시간대를 고정한다)
 
 from app.analysis.library import album_detail, artist_detail, ranked_page, track_detail  # noqa: E402
 

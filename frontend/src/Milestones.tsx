@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { BASE_URL } from "./config";
+import { shiftDay, todayStr, useTimeZone } from "./tz";
 import { Reveal, Num } from "./motion";
 import { CAT, SCROBBLE_COLOR } from "./theme";
-import { etaDate, isoDay, nextMilestone, untilText, ymd, type Milestone } from "./milestoneRules";
+import { etaDate, nextMilestone, untilText, ymd, type Milestone } from "./milestoneRules";
 
 // 요약 구역의 "다음 이정표": 스크로블·청취 시간·아티스트 수가 다음 "딱 떨어지는" 숫자(5,000 · 10,000 · 50,000 …)까지 얼마나 남았고,
 // 최근 30일 속도라면 언제쯤 닿는지. 기간 선택과 무관하게 전체 기록 기준이고, 모두 이미 받은 데이터에서 규칙으로 계산한다 (AI 없음).
@@ -22,13 +23,13 @@ type Row = { key: string; label: string; unit: string; color: string; ms: Milest
 export function Milestones() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [today] = useState(() => new Date());
+  const zoneReady = useTimeZone();                          // 서버가 정한 시간대를 알게 된 뒤에 날짜 범위를 만든다
 
   useEffect(() => {
+    if (!zoneReady) return;
     let cancelled = false;
-    const end = isoDay(today);
-    const from = new Date(today);
-    from.setDate(from.getDate() - 29);
-    const r30 = `start=${isoDay(from)}&end=${end}`;
+    const end = todayStr();
+    const r30 = `start=${shiftDay(end, -29)}&end=${end}`;
     Promise.all([
       getJson<Stats>(`/api/stats`),
       getJson<TimeSummary>(`/api/time/summary`),
@@ -66,7 +67,7 @@ export function Milestones() {
       // 새 아티스트는 마지막 완료된 3개월의 월평균으로 속도를 잡는다 (진행 중인 달은 뺀다)
       let artistsPerDay: number | null = null;
       if (disc) {
-        const thisMonth = isoDay(today).slice(0, 7);
+        const thisMonth = end.slice(0, 7);
         const { months, counts } = disc.artist;
         const done = months.length && months[months.length - 1] === thisMonth ? counts.slice(0, -1) : counts;
         const last3 = done.slice(-3);
@@ -86,7 +87,7 @@ export function Milestones() {
     return () => {
       cancelled = true;
     };
-  }, [today]);
+  }, [today, zoneReady]);
 
   if (!rows || rows.length === 0) return null;
   const first = rows[0];

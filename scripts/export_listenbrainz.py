@@ -45,17 +45,17 @@ import sys
 import time
 import zipfile
 from collections import Counter
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(SCRIPT_DIR.parent / "backend"))
+from app import timeutil  # noqa: E402
 from normalize_artists import simple_key  # noqa: E402
 from preprocess import find_data_csv  # noqa: E402
 
 ROOT = SCRIPT_DIR.parent
 DATA_DIR = ROOT / "data"
-KST = timezone(timedelta(hours=9))          # 앱의 날짜 기준과 같게 (--day/--start/--end 해석)
 LISTEN_MINIMUM_TS = 1033430400              # ListenBrainz 가 받는 가장 이른 시각 (2002-10-01 UTC)
 MAX_LISTEN_SIZE = 10240                     # ListenBrainz 청취 하나의 최대 크기 (바이트)
 CLIENT = "Analyse Your Music"
@@ -163,7 +163,8 @@ def write_zip(listens, zip_path):
 
 
 def _kst_day(text):
-    return int(datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=KST).timestamp())
+    """설정한 시간대(.env 의 TIMEZONE, 앱의 날짜 기준과 같게)의 YYYY-MM-DD 00:00 의 UNIX 초. (이름은 옛 KST 고정 때 것을 유지한다)"""
+    return timeutil.day_start_uts(text)
 
 
 def main():
@@ -199,7 +200,7 @@ def main():
         raise SystemExit("data 폴더에 *_scrobbles.csv 가 없습니다.")
     start_day, end_day = (args.day, args.day) if args.day else (args.start, args.end)
     start_uts = _kst_day(start_day) if start_day else None
-    end_uts = _kst_day(end_day) + 86400 if end_day else None
+    end_uts = timeutil.day_end_uts(end_day) + 1 if end_day else None
     label = start_day if args.day else f"{start_day or 'all'}_{end_day or 'all'}" if (start_day or end_day) else "all"
 
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
@@ -224,8 +225,8 @@ def main():
     zip_path = Path(args.out) if args.out else DATA_DIR / "exports" / f"listenbrainz_import_{label}.zip"
     size = write_zip(listens, zip_path)
 
-    first = datetime.fromtimestamp(listens[0]["listened_at"], KST).strftime("%Y-%m-%d %H:%M")
-    last = datetime.fromtimestamp(listens[-1]["listened_at"], KST).strftime("%Y-%m-%d %H:%M")
+    first = timeutil.format_uts(listens[0]["listened_at"], "%Y-%m-%d %H:%M")
+    last = timeutil.format_uts(listens[-1]["listened_at"], "%Y-%m-%d %H:%M")
     summary = {"zip": str(zip_path), "listens": len(listens), "listenbrainz_user": lb_user, "checked_listenbrainz": len(on_lb),
                "double_check": double_check, "by_source": dict(included), "skipped": dict(skipped),
                "first_kst": first, "last_kst": last, "jsonl_bytes": size, "zip_bytes": zip_path.stat().st_size}
@@ -233,7 +234,7 @@ def main():
         print(json.dumps(summary, ensure_ascii=False))
         return
     print(f"만든 파일: {zip_path}")
-    print(f"  청취 {len(listens):,}개 ({first} ~ {last} KST), 소스별 {dict(included)}")
+    print(f"  청취 {len(listens):,}개 ({first} ~ {last} {timeutil.short()}), 소스별 {dict(included)}")
     print(f"  뺀 행: {dict(skipped) or '없음'}")
     print(f"  ListenBrainz 확인: " + (f"{lb_user} 의 청취 {len(on_lb):,}개와 비교" if lb_user else "건너뜀 (--offline)"))
     print(f"  이중 기록 검사: {double_check}")

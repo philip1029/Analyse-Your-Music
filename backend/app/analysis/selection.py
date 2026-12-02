@@ -10,6 +10,7 @@ import json
 from io import StringIO
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis import taste
 from app.analysis.ai_prompt import _sparkline, _table
@@ -61,7 +62,7 @@ def select_df(df: pd.DataFrame, items: list[dict]) -> pd.DataFrame:
 
 
 def _kst(df: pd.DataFrame) -> pd.Series:
-    return pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    return pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
 
 
 def _span(rows: pd.DataFrame) -> tuple[str | None, str | None]:
@@ -205,7 +206,7 @@ def build_selection_prompt(df: pd.DataFrame, items: list[dict]) -> dict:
         lines.append("")
 
     # 합집합의 시간 패턴
-    lines.append("## 4. 선택 항목을 듣는 시간 패턴 (한국 시간)")
+    lines.append(f"## 4. 선택 항목을 듣는 시간 패턴 ({timeutil.plain()})")
     wd = kst_sel.dt.day_of_week.value_counts().reindex(range(7), fill_value=0)
     lines.append(_table(["요일", *WEEKDAYS], [["재생", *[int(v) for v in wd.values]]]))
     hr = kst_sel.dt.hour.value_counts().reindex(range(24), fill_value=0)

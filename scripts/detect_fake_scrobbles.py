@@ -66,9 +66,12 @@ import shutil
 import unicodedata
 import zipfile
 from collections import defaultdict, Counter
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-KST = timezone(timedelta(hours=9))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+from app import timeutil  # noqa: E402  (날짜를 가르는 시간대: .env 의 TIMEZONE)
 
 MAX_LOOP_GAP_SECONDS = 3600      # 이보다 긴 간격은 "반복 재생"으로 보지 않음
 DURATION_TOLERANCE_SECONDS = 2   # 간격과 곡 길이를 비교할 때 허용 오차
@@ -175,7 +178,7 @@ def load_catalog_index(path):
 
 def load_apple_activity(apple_csv_path, needed_tracks):
     """
-    (곡명, KST 날짜) -> 실제 PLAY_START 이벤트 수,  곡명 -> 재생시간(초) 분포,
+    (곡명, 설정한 시간대의 날짜) -> 실제 PLAY_START 이벤트 수,  곡명 -> 재생시간(초) 분포,
     애플 로그의 마지막 이벤트 시각(uts, 로그가 없으면 None)을 반환한다.
     """
     apple_counts = defaultdict(int)
@@ -221,7 +224,7 @@ def load_apple_activity(apple_csv_path, needed_tracks):
                 dt = datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
             except ValueError:
                 continue
-            date_str = dt.astimezone(KST).strftime("%Y-%m-%d")
+            date_str = dt.astimezone(timeutil.tz()).strftime("%Y-%m-%d")
             apple_counts[(sn, date_str)] += 1
 
     return apple_counts, apple_durations, log_end_uts
@@ -286,8 +289,8 @@ def duration_match(run, name_to_durations, apple_durations):
 
 
 def apple_corroboration_count(run, apple_counts):
-    start_dt = datetime.fromtimestamp(run["start_uts"], tz=timezone.utc).astimezone(KST)
-    end_dt = datetime.fromtimestamp(run["end_uts"], tz=timezone.utc).astimezone(KST)
+    start_dt = datetime.fromtimestamp(run["start_uts"], tz=timezone.utc).astimezone(timeutil.tz())
+    end_dt = datetime.fromtimestamp(run["end_uts"], tz=timezone.utc).astimezone(timeutil.tz())
     dates = set()
     d = start_dt.date()
     while True:
@@ -420,8 +423,8 @@ def write_run_audit_csv(all_runs, out_path):
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         for r in sorted(all_runs, key=lambda x: -x["count"]):
-            sdt = datetime.fromtimestamp(r["start_uts"], tz=timezone.utc).astimezone(KST)
-            edt = datetime.fromtimestamp(r["end_uts"], tz=timezone.utc).astimezone(KST)
+            sdt = datetime.fromtimestamp(r["start_uts"], tz=timezone.utc).astimezone(timeutil.tz())
+            edt = datetime.fromtimestamp(r["end_uts"], tz=timezone.utc).astimezone(timeutil.tz())
             w.writerow({
                 "artist": r["artist"], "track": r["track"],
                 "start_kst": sdt.strftime("%Y-%m-%d %H:%M:%S"),
@@ -441,7 +444,7 @@ def write_row_verdicts_csv(row_verdicts, out_path):
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         for r in row_verdicts:
-            dt = datetime.fromtimestamp(r["uts"], tz=timezone.utc).astimezone(KST)
+            dt = datetime.fromtimestamp(r["uts"], tz=timezone.utc).astimezone(timeutil.tz())
             w.writerow({**r, "utc_kst": dt.strftime("%Y-%m-%d %H:%M:%S")})
 
 
@@ -451,7 +454,7 @@ def write_period_report(row_verdicts, out_path, scrobbles_path):
 
     by_month = defaultdict(lambda: {"REMOVE": 0, "PARTIAL_DUPLICATE": 0, "total": 0})
     for r in row_verdicts:
-        dt = datetime.fromtimestamp(r["uts"], tz=timezone.utc).astimezone(KST)
+        dt = datetime.fromtimestamp(r["uts"], tz=timezone.utc).astimezone(timeutil.tz())
         key = dt.strftime("%Y-%m")
         by_month[key]["total"] += 1
         if r["verdict"] in ("REMOVE", "PARTIAL_DUPLICATE"):
@@ -460,7 +463,7 @@ def write_period_report(row_verdicts, out_path, scrobbles_path):
     lines = []
     lines.append("# last.fm 스크로블 이상 기록 감사 리포트\n")
     lines.append(f"- 대상 파일: `{scrobbles_path}`")
-    lines.append(f"- 생성 시각(KST): {datetime.now(tz=KST).strftime('%Y-%m-%d %H:%M:%S')}")
+    lines.append(f"- 생성 시각({timeutil.short()}): {timeutil.now().strftime('%Y-%m-%d %H:%M:%S')}")
     lines.append(f"- 전체 행 수: {total}")
     n_remove = sum(1 for r in row_verdicts if r["verdict"] == "REMOVE")
     n_dup = sum(1 for r in row_verdicts if r["verdict"] == "PARTIAL_DUPLICATE")
@@ -471,7 +474,7 @@ def write_period_report(row_verdicts, out_path, scrobbles_path):
     lines.append(f"- 정상으로 판정 (KEEP): {n_keep}행 ({n_keep/total*100:.1f}%)")
     lines.append(f"- 판단 근거 부족 (UNVERIFIABLE, 그대로 둠): {n_unver}행 ({n_unver/total*100:.1f}%)")
     lines.append("")
-    lines.append("## 월별 발생 현황 (KST 기준)\n")
+    lines.append(f"## 월별 발생 현황 ({timeutil.short()} 기준)\n")
     lines.append("| 월 | 전체 스크로블 | REMOVE(완전 허구) | PARTIAL_DUPLICATE(중복) | 문제 비율 |")
     lines.append("|---|---:|---:|---:|---:|")
     for month in sorted(by_month.keys()):
@@ -537,8 +540,8 @@ def main():
     apple_counts, apple_durations, log_end_uts = load_apple_activity(args.apple_activity, needed_tracks)
     have_apple_log = bool(args.apple_activity and os.path.exists(args.apple_activity))
     if log_end_uts is not None:
-        print("애플 로그 종료 시각(KST): "
-              + datetime.fromtimestamp(log_end_uts, tz=timezone.utc).astimezone(KST).strftime("%Y-%m-%d %H:%M:%S"))
+        print(f"애플 로그 종료 시각({timeutil.short()}): "
+              + datetime.fromtimestamp(log_end_uts, tz=timezone.utc).astimezone(timeutil.tz()).strftime("%Y-%m-%d %H:%M:%S"))
 
     catalog_index = None
     if have_apple_log and not args.no_catalog_check:

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
 import { BASE_URL } from "./config";
+import { monthKey, useTimeZone } from "./tz";
 import { Library, type LibraryRequest, type LibraryTarget, type SortMode } from "./Library";
 import { ShareButton, ShareProvider } from "./Share";
 import { CatStat, OverviewCards } from "./OverviewCards";
@@ -264,8 +265,9 @@ function YearHeatmap({
   };
   const [panelRef, seen] = useInView<HTMLDivElement>();
 
+  // 달력 계산은 UTC 로만 한다 (브라우저 시간대·서머타임에 따라 요일이 밀리거나 날짜가 겹치지 않게)
   const startDate = new Date(`${year}-01-01`);
-  startDate.setDate(startDate.getDate() - startDate.getDay());
+  startDate.setUTCDate(startDate.getUTCDate() - startDate.getUTCDay());
   const endDate = new Date(`${year}-12-31`);
 
   const weeks: { date: string; count: number }[][] = [];
@@ -276,7 +278,7 @@ function YearHeatmap({
     for (let i = 0; i < 7; i++) {
       const dateStr = cursor.toISOString().slice(0, 10);
       week.push({ date: dateStr, count: countMap.get(dateStr) ?? 0 });
-      cursor.setDate(cursor.getDate() + 1);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
     weeks.push(week);
   }
@@ -654,6 +656,7 @@ function DayDetailModal({
 }
 
 function App() {
+  useTimeZone();      // 서버가 정한 시간대를 받으면 "이번 달" 같은 값을 다시 계산하려고 다시 그린다
   const [aiPrompt, setAiPrompt] = useState<string | null>(null);
   const [generatingPrompt, setGeneratingPrompt] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -1229,7 +1232,7 @@ const handleCopyPrompt = () => {
   const discNoun = discoveryCat === "track" ? "곡" : discoveryCat === "artist" ? "명" : "개";
   const discMonths = discoverySummary ? discoverySummary[discoveryCat].months : [];
   const discAll = discoverySummary ? discoverySummary[discoveryCat].counts : [];
-  const thisMonthKey = new Date().toISOString().slice(0, 7);
+  const thisMonthKey = monthKey();
   const discDone = discMonths.length && discMonths[discMonths.length - 1] === thisMonthKey ? discAll.slice(0, -1) : discAll;   // 진행 중인 달은 평균에서 뺀다
   const discRecent = discDone.slice(-6);
   const discAvg = discRecent.length >= 2 ? Math.round(discRecent.reduce((a, b) => a + b, 0) / discRecent.length) : null;

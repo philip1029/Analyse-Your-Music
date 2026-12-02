@@ -7,6 +7,7 @@ MIN_TRACK_SEC 미만으로 나온 길이는 Last.fm 값이 틀렸을 가능성�
 """
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis.duration_store import durations
 
@@ -47,7 +48,7 @@ def coverage(df: pd.DataFrame) -> float:
 
 
 def _kst_date(df: pd.DataFrame) -> pd.Series:
-    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     return kst.dt.strftime("%Y-%m-%d")
 
 

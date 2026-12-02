@@ -1,4 +1,5 @@
 import pandas as pd
+from app import timeutil
 from app.lastfm.client import _slugify as _client_slugify, get_artist_top_tags, needs_fetch, resolve_artist_name
 import json
 from pathlib import Path
@@ -181,7 +182,7 @@ def compute_tag_evolution(df: pd.DataFrame, top_n_tags: int = 6) -> dict:
     """
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["year_month"] = df["datetime_kst"].dt.strftime("%Y-%m")
 
     periods = sorted(df["year_month"].unique())
@@ -226,7 +227,7 @@ def compute_tag_evolution_dynamic(df: pd.DataFrame, top_n_tags: int = 6) -> dict
     """
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["year_month"] = df["datetime_kst"].dt.strftime("%Y-%m")
 
     periods = sorted(df["year_month"].unique())

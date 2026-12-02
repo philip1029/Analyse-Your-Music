@@ -1,4 +1,5 @@
 import pandas as pd
+from app import timeutil
 
 from app.analysis.keys import key_series
 
@@ -10,7 +11,7 @@ def compute_discovery(df: pd.DataFrame) -> dict:
     """
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["year_month"] = df["datetime_kst"].dt.strftime("%Y-%m")
 
     df_sorted = df.sort_values("datetime_kst")
@@ -41,7 +42,7 @@ def get_discovery_timeline(df: pd.DataFrame, category: str = "track", limit: int
 
     df = df.copy()
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
 
     df_sorted = df.sort_values("datetime_kst")
     keys = key_series(df_sorted, column)

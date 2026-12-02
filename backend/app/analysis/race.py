@@ -5,13 +5,14 @@ Bar chart race: 시간이 흐르면서 누적 재생 순위가 바뀌는 모습�
 "그 기간 끝까지 최근 window 일 동안의 값"(롤링)이다. 일 단위로 보면 30일 롤링 순위가 하루씩 착착 바뀐다. 화면이 기간 사이를 보간해 막대가 부드럽게
 자라고 순위가 바뀌게 그린다. 모든 개체를 주면 너무 많으므로, 어느 기간에든 상위 top_n 안에 든 개체의 합집합만 준다 (최대 max_entities).
 앨범·트랙은 앱의 다른 화면과 같은 방식(resolve_all)으로 센다. 태그는 캐시에 있는 아티스트 태그(상위 5개)를 재생 수로 가중해 합친다 (캐시에 없는
-아티스트는 빠지므로 반영 비율을 같이 돌려준다). 모든 기준은 한국 시간(KST)이다.
+아티스트는 빠지므로 반영 비율을 같이 돌려준다). 모든 기준은 설정한 시간대(app/timeutil.py)다.
 """
 
 import json
 
 import numpy as np
 import pandas as pd
+from app import timeutil
 
 from app.analysis import taste
 from app.analysis.keys import resolve_all
@@ -23,7 +24,7 @@ MAX_WINDOW = 365
 
 def _periods(df: pd.DataFrame, step: str):
     """(행별 기간 번호 Series, 기간 목록 [{"label", "date"}]) — 첫 기간부터 마지막 기간까지 빈 기간도 이어서 만든다."""
-    kst = pd.to_datetime(pd.to_numeric(df["uts"], errors="coerce"), unit="s", utc=True).dt.tz_convert("Asia/Seoul").dt.tz_localize(None)
+    kst = pd.to_datetime(pd.to_numeric(df["uts"], errors="coerce"), unit="s", utc=True).dt.tz_convert(timeutil.tz_name()).dt.tz_localize(None)
     per = kst.dt.to_period(STEPS[step])
     first = per.min()
     idx = (per.map(lambda p: p.ordinal) - first.ordinal).astype(int)

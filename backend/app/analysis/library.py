@@ -1,4 +1,5 @@
 import pandas as pd
+from app import timeutil
 
 from app.analysis.duration_store import durations  # noqa: F401  (다른 모듈이 library 에서 가져다 쓴다)
 from app.analysis.keys import name_key, resolve_all
@@ -114,13 +115,13 @@ def artist_detail(df: pd.DataFrame, name: str) -> dict | None:
     ta = pd.DataFrame({"track": trk_names[both], "album": alb_names[both]}).groupby(["track", "album"]).size().reset_index(name="n")
     ta = ta.sort_values(["n", "album"], ascending=[False, True]).drop_duplicates("track")
     album_of = dict(zip(ta["track"], ta["album"]))
-    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     return {
         "name": name,
         "rank": rank_info(df, "artist", name=name),
         "scrobbles": int(len(rows)),
         "seconds": _seconds(rows),
-        "first_played": kst.min().strftime("%Y-%m-%d"),     # 처음 / 마지막으로 들은 날 (KST)
+        "first_played": kst.min().strftime("%Y-%m-%d"),     # 처음 / 마지막으로 들은 날 (설정한 시간대)
         "last_played": kst.max().strftime("%Y-%m-%d"),
         "monthly": _monthly(kst),
         "albums_count": int(len(alb)),
@@ -165,14 +166,14 @@ def album_detail(df: pd.DataFrame, artist: str | None, name: str) -> dict | None
     for tk, c in counts.items():
         tn, ta = shown[tk], dom_artist[tk] or None
         tracks.append({"name": tn, "artist": ta, "album": album_names.iloc[0], "count": int(c), "duration": durations.get(ta or "", tn)})
-    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     return {
         "name": album_names.iloc[0],
         "artist": artist,
         "rank": rank,
         "scrobbles": int(len(rows)),
         "seconds": _seconds(rows),
-        "first_played": kst.min().strftime("%Y-%m-%d"),     # 이 앨범을 처음 / 마지막으로 들은 날 (KST)
+        "first_played": kst.min().strftime("%Y-%m-%d"),     # 이 앨범을 처음 / 마지막으로 들은 날 (설정한 시간대)
         "last_played": kst.max().strftime("%Y-%m-%d"),
         "monthly": _monthly(kst),
         "tracks_count": len(tracks),
@@ -199,7 +200,7 @@ def track_detail(df: pd.DataFrame, artist: str | None, name: str, offset: int = 
         if rows.empty:
             return None
         scoped = alb_names[rows.index].iloc[0]
-    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     rows = rows.assign(_kst=kst).sort_values("_kst", ascending=False, kind="stable")
     page = rows.iloc[offset: offset + limit]
     album_of = scoped or _top_album_per_key(rows, pd.Series("k", index=rows.index), {"k"}).get("k")

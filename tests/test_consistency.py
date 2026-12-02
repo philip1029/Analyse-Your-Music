@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import seoul_tz  # noqa: E402,F401  (서울 기준 기대값이라 시간대를 고정한다)
 
 from app.analysis.consistency import _stats, compute_consistency, stats_for_keys  # noqa: E402
 

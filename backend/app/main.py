@@ -2,7 +2,6 @@ import json
 import os
 import re
 import threading
-from datetime import datetime
 import subprocess
 import sys
 from pathlib import Path
@@ -51,12 +50,13 @@ from app.analysis.race import build_race
 from app.analysis.recommend import build_recommendations
 from app.analysis import selection
 from app.analysis import favorites
-from app.analysis.fun_facts import KST, build_facts
+from app.analysis.fun_facts import build_facts
 from app.env_config import get_config_status, lastfm_username, listenbrainz_configured, save_config, validate_listenbrainz_token
 from app.data_file import DataFileError, find_scrobble_csv
-from app import security
+from app import security, timeutil
 
 load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
+timeutil.tz()      # .env 의 TIMEZONE 이 잘못됐으면 여기서 이유를 알리고 멈춘다 (오타를 조용히 넘기지 않는다)
 
 app = FastAPI()
 
@@ -289,7 +289,7 @@ def overview_facts():
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
-    today = datetime.now(KST).date()
+    today = timeutil.today()
     key = (_base_cache["sig"], today.isoformat())
     if _facts_cache["key"] != key:
         _facts_cache.update(key=key, facts=build_facts(df, today))
@@ -366,7 +366,7 @@ def listening_hourly(metric: str = "plays", start: str | None = None, end: str |
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["hour"] = df["datetime_kst"].dt.hour
 
     hourly_counts = _grouped(df, "hour", metric).reindex(range(24), fill_value=0)
@@ -385,7 +385,7 @@ def listening_weekday(metric: str = "plays", start: str | None = None, end: str 
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["weekday"] = df["datetime_kst"].dt.day_of_week
 
     weekday_counts = _grouped(df, "weekday", metric).reindex(range(7), fill_value=0)
@@ -405,7 +405,7 @@ def listening_monthly(metric: str = "plays", start: str | None = None, end: str 
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["year_month"] = df["datetime_kst"].dt.strftime("%Y-%m")
 
     monthly_counts = _grouped(df, "year_month", metric).sort_index()
@@ -424,7 +424,7 @@ def listening_yearly(metric: str = "plays", start: str | None = None, end: str |
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["year"] = df["datetime_kst"].dt.year
 
     yearly_counts = _grouped(df, "year", metric).sort_index()
@@ -1424,7 +1424,7 @@ def listening_daily(metric: str = "plays", start: str | None = None, end: str | 
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["date"] = df["datetime_kst"].dt.strftime("%Y-%m-%d")
 
     daily_counts = _grouped(df, "date", metric)
@@ -1446,7 +1446,7 @@ def listening_day(date: str, start: str | None = None, end: str | None = None):
         return {"error": "data 폴더에 csv 파일이 없습니다."}
 
     df["datetime_utc"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed")
-    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert("Asia/Seoul")
+    df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
     df["date"] = df["datetime_kst"].dt.strftime("%Y-%m-%d")
 
     day_df = df[df["date"] == date].sort_values("datetime_kst")

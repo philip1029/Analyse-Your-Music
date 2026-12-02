@@ -7,7 +7,7 @@
 ## 실행 환경
 
 - 파이썬은 반드시 `.venv/bin/python` 을 쓴다. 시스템 `python3` 에는 패키지가 없다 (PEP 668).
-- 테스트: `.venv/bin/python -m unittest discover -s tests` (500개 이상, 15초 안팎). **테스트는 네트워크를 쓰면 안 된다.**
+- 테스트: `.venv/bin/python -m unittest discover -s tests` (570개 이상, 30초 안팎). **테스트는 네트워크를 쓰면 안 된다.**
   `requests`, `app.musicbrainz.MusicBrainz`, ListenBrainz 요청 함수를 가짜로 바꿔서 테스트한다 (`tests/test_musicbrainz_fallbacks.py`, `tests/test_listenbrainz_meta.py` 참고).
   외부 연결이 0건인지는 `socket.socket.connect` 를 막고 전체 테스트를 돌려 확인한다.
 - 프런트 타입 검사: `cd frontend && npx tsc --noEmit -p tsconfig.app.json`
@@ -22,6 +22,12 @@
   - 바뀐 행은 행 단위 로그 CSV 에 남기고, 지운 행은 `data/preprocess_removed.csv` 같은 원장에 남겨 되살릴 수 있게 한다.
 - 데이터를 내보내거나 외부 서비스(ListenBrainz 등)에 올리기 전에 **데이터 자체를 먼저 검증**하고, 찾은 수정은 자동 파이프라인에도 넣는다.
 - 데이터 삭제, ListenBrainz 업로드·초기화처럼 되돌리기 어려운 일은 사용자에게 먼저 묻는다. ListenBrainz 업로드는 사용자가 웹에서 직접 한다.
+
+## 시간대
+
+- 하루·요일·시간대·월을 가르는 계산은 **`backend/app/timeutil.py` 한 곳**에서만 한다 (`.env` `TIMEZONE`, 없으면 이 컴퓨터의 시간대). 백엔드·스크립트에 `Asia/Seoul`, `KST`, `timedelta(hours=9)` 를 새로 쓰지 않는다. 프런트는 `frontend/src/tz.ts` (서버가 `/api/config` 로 준 시간대)를 쓴다.
+- 서울 기준 기대값을 쓰는 테스트는 `import seoul_tz` (tests/) 로 시간대를 고정한다. 서울 결과가 바뀌지 않았는지는 `tests/test_timezone_golden.py` 가 지킨다 (고정값을 고칠 때는 이유를 적는다).
+- 기록 파일의 열 이름(`kst_time`, `by_day_kst` 등)은 옛 로그와의 호환을 위해 그대로 둔다. 값은 설정한 시간대를 따른다.
 
 ## 판정 원칙
 

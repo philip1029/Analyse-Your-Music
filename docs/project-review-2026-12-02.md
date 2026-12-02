@@ -23,7 +23,8 @@
 | pandas 폐지 예정 경고 (`dayofweek`, `fillna`) | ✅ | 백엔드 6개 파일 |
 | Last.fm 에 기대는 곡 길이·태그·커버 → MusicBrainz 등으로 | ✅ ListenBrainz 매핑 → Last.fm → MusicBrainz 검색 / Cover Art Archive 순 | `backend/app/listenbrainz_meta.py`, `backend/app/musicbrainz.py`, `scripts/fill_from_listenbrainz.py` |
 | 설정 화면에서 ListenBrainz 토큰·유저네임 입력 (`.env` 를 손으로 고치던 것) | ✅ 토큰은 저장 뒤 화면·응답에 다시 나오지 않고(설정됨/안 됨만), "토큰 확인" 버튼이 `validate-token` 으로 확인, 토큰 지우기 지원. 저장하면 서버를 다시 켜지 않아도 새로고침이 ListenBrainz 에서 받는다 | `backend/app/env_config.py`, `main.py`(`/api/config`, `/api/listenbrainz/validate`), `frontend/src/App.tsx`, `tests/test_env_config.py` |
-| 시간대 설정, 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사 | ⏳ | |
+| 시간대가 `Asia/Seoul`·KST 로 고정됨 (다른 시간대 사용자의 하루·요일·시간대 통계가 조용히 틀림) | ✅ `.env` `TIMEZONE`(없으면 이 컴퓨터의 시간대) 하나로 통일. 변환은 `timeutil.py` 한 곳, 프런트는 `/api/config` 의 시간대. **서울 기준 결과는 합성 데이터 115개 호출의 해시로 변경 전과 같음을 고정**, UTC·뉴욕에서는 달라짐을 대조 테스트로 확인. 서머타임 날(23·25시간)도 맞게 계산 | `backend/app/timeutil.py`, 분석 모듈 18개·`main.py`, 스크립트 7개, `frontend/src/tz.ts`·`dateInZone.ts`, `tests/test_timezone_golden.py`·`test_timeutil.py`·`test_timezone_scripts.py` |
+| 개인 규칙 분리, XML 이름 일반화, Apple 필수 열 검사, 첫 실행 마법사 | ⏳ | |
 | `install-deps`·`debug/empty-album` 엔드포인트 제거 (설정 화면의 "의존 모듈 설치" 버튼 포함), `update-apply` 쓰기 보호 확인 | ✅ 두 엔드포인트와 `deps_install.py` 삭제. `update-apply` 는 POST 전용이고 다른 사이트·낯선 Host 요청은 핸들러 전에 막힌다는 걸 테스트로 고정 | `backend/app/main.py`, `frontend/src/App.tsx`, `tests/test_endpoint_protection.py` |
 | `cache/invalidate-aliases` 정리 | ✅ 엔드포인트와 데이터 구역 버튼을 없애고 `scripts/invalidate_alias_cache.py` 로 옮김 (기본 dry-run, `--apply`, `--json`) | `backend/app/lastfm/client.py`, `scripts/invalidate_alias_cache.py`, `tests/test_invalidate_alias_cache.py` |
 | 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |

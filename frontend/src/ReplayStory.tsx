@@ -3,6 +3,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { getFontEmbedCSS, toPng } from "html-to-image";
 import { BASE_URL } from "./config";
+import { currentYear, useTimeZone } from "./tz";
 import { dominantColor } from "./coverColor";
 import { longDate } from "./format";
 import { Num, StaticMotion, stagger } from "./motion";
@@ -850,13 +851,14 @@ function PickPanel({ year, slides, onClose }: { year: number; slides: Slide[]; o
 // ── 뷰어 ────────────────────────────────────────────────────────────
 
 export function ReplayStory({ year, onClose }: { year: number; onClose: () => void }) {
+  useTimeZone();
   const [data, setData] = useState<Data | null>(null);
   const [tints, setTints] = useState<Record<string, string>>({});
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [picking, setPicking] = useState(false);
   const pressedAt = useRef(0);
-  const partial = year === new Date().getFullYear();
+  const partial = year === currentYear();
 
   useEffect(() => {
     let cancelled = false;

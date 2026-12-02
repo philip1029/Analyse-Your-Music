@@ -4,21 +4,20 @@ Overview 의 "Did you know?" 카드 후보. 규칙 기반이라 AI 없이 같은
 후보 하나는 {"id", "group", "icon", "text"}. 각 생성기는 조건(임계값)을 넘는 흥미로운 사실만 돌려주고, 조건에 안 맞으면 아무것도 돌려주지
 않는다 (예: 제목에 'night' 가 들어간 곡이 5개 미만이면 그 후보는 없다). group 은 생성기 이름이라, 후보가 많은 생성기(제목 단어, 마일스톤)가
 다른 종류를 밀어내지 않도록 화면이 group 을 먼저 고른 뒤 그 안에서 고른다. 생성기 하나가 실패해도 나머지는 그대로 나온다.
-모든 날짜·시간은 KST 기준이고, 전체 기록으로 계산한다.
+모든 날짜·시간은 설정한 시간대(app/timeutil.py, 기본 이 컴퓨터의 시간대) 기준이고, 전체 기록으로 계산한다.
 """
 
 import re
 from collections import Counter
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
+from app import timeutil
 
 from app.analysis.keys import name_key
 
-KST = ZoneInfo("Asia/Seoul")
 WORDS_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "fun_words.txt"
 DEFAULT_WORDS = ["night", "love", "rain", "dream", "blue", "sun", "moon", "star", "heart", "summer", "home", "time", "black", "light",
                  "밤", "새벽", "사랑", "이별", "눈물", "바다", "하늘", "여름", "겨울", "꿈"]
@@ -91,7 +90,7 @@ class _Ctx:
         d["uts"] = pd.to_numeric(d["uts"], errors="coerce")
         d = d.dropna(subset=["uts"]).sort_values("uts", kind="stable").reset_index(drop=True)
         d["uts"] = d["uts"].astype("int64")
-        dt = pd.to_datetime(d["uts"], unit="s", utc=True).dt.tz_convert(KST)
+        dt = pd.to_datetime(d["uts"], unit="s", utc=True).dt.tz_convert(timeutil.tz_name())
         d["day"] = dt.dt.strftime("%Y-%m-%d")
         d["month"] = dt.dt.strftime("%Y-%m")
         d["md"] = dt.dt.strftime("%m-%d")
@@ -300,7 +299,7 @@ def _comeback(c: _Ctx):
     r = c.t.loc[i]
     days = secs // 86400
     span = f"{days // 365}년" + (f" {days % 365 // 30}개월" if days % 365 // 30 else "")
-    before = datetime.fromtimestamp(int(r["uts"]) - secs, KST).strftime("%Y-%m-%d")
+    before = timeutil.from_uts(int(r["uts"]) - secs).strftime("%Y-%m-%d")
     return [_fact("comeback", "↩️", f"{span} 만에 다시 들은 곡이 있어요: {c.row_text(r)} ({ko_date(before)} → {ko_date(r['day'])}).")]
 
 
@@ -417,7 +416,7 @@ def build_facts(df: pd.DataFrame, today: date | None = None, words: list[str] | 
     """조건을 넘는 모든 후보. 생성기 하나가 실패해도 나머지는 그대로 나온다."""
     if df is None or len(df) == 0 or not {"uts", "artist", "album", "track"} <= set(df.columns):
         return []
-    c = _Ctx(df, today or datetime.now(KST).date(), words if words is not None else load_words())
+    c = _Ctx(df, today or timeutil.today(), words if words is not None else load_words())
     if c.t.empty:
         return []
     facts: list[dict] = []

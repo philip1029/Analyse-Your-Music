@@ -42,6 +42,7 @@ import preprocess as pp  # noqa: E402
 from csv_backup import make_backup  # noqa: E402
 
 from app.analysis.keys import name_key  # noqa: E402
+from app import timeutil  # noqa: E402
 
 GAP_S = 30                 # 추정 재생 사이의 여유 (곡 길이에 더한다)
 DEFAULT_DURATION_S = 240   # 길이를 모를 때
@@ -104,15 +105,15 @@ def _utc_minute(u):
 
 
 def _kst(u):
-    from zoneinfo import ZoneInfo
-    return datetime.fromtimestamp(u, ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M")
+    """설정한 시간대(.env 의 TIMEZONE)의 시각 문자열. (이름은 옛 KST 고정 때 것을 유지한다)"""
+    return timeutil.format_uts(u, "%Y-%m-%d %H:%M")
 
 
 def main():
     ap = argparse.ArgumentParser(description="로컬 파일 재생을 보관함(전체.xml)으로 채우기 (기본 dry-run)", formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default=str(pp.DEFAULT_DATA_DIR))
     ap.add_argument("--xml", default=None, help="라이브러리 내보내기 전체.xml (기본: <data-dir>/apple/전체.xml)")
-    ap.add_argument("--since", default=None, help="YYYY-MM-DD (KST). 기본: CSV 의 첫 기록")
+    ap.add_argument("--since", default=None, help="YYYY-MM-DD (설정한 시간대). 기본: CSV 의 첫 기록")
     ap.add_argument("--exact-only", action="store_true", help="추정 없이 마지막 재생 1회씩만")
     ap.add_argument("--apply", action="store_true")
     args = ap.parse_args()
@@ -129,7 +130,7 @@ def main():
         raise SystemExit("source 열이 없는 파일입니다.")
 
     if args.since:
-        since = int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) - 9 * 3600
+        since = timeutil.day_start_uts(args.since)
     else:
         since = min((int(r["uts"]) for r in rows if r.get("uts")), default=0)
 

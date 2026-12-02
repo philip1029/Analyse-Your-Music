@@ -1,11 +1,12 @@
 """월간 / 주간 청취 기록 분석용 AI 프롬프트 생성.
 
 전체 기간용 build_ai_prompt 와 달리, 선택한 한 달(또는 한 주)을 중심에 두고
-"직전 기간"과 비교한 수치 위주로 정리한다. 모든 시각은 한국 시간(KST) 기준이고,
+"직전 기간"과 비교한 수치 위주로 정리한다. 모든 시각은 설정한 시간대(app/timeutil.py) 기준이고,
 주간은 월요일~일요일이다.
 """
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis.ai_prompt import _sparkline, _table, analysis_request
 from app.analysis.diversity import compute_diversity
@@ -14,7 +15,6 @@ from app.analysis.listening_time import attach_durations, coverage, fmt_hm, tota
 from app.analysis.taste import compute_tag_distribution, load_artist_tags
 from app.analysis.trends import classify_region
 
-KST = "Asia/Seoul"
 WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"]
 DAYPARTS = [("새벽 (0~6시)", 0, 6), ("오전 (6~12시)", 6, 12), ("오후 (12~18시)", 12, 18), ("저녁·밤 (18~24시)", 18, 24)]
 SESSION_GAP = pd.Timedelta(minutes=30)
@@ -23,7 +23,7 @@ EARLY_LONG_SESSION_HOURS = 3
 
 def _prep(df: pd.DataFrame) -> pd.DataFrame:
     df = attach_durations(df.copy())      # 행마다 곡 길이(dur_sec): 청취 시간 계산용
-    df["datetime_kst"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(KST)
+    df["datetime_kst"] = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     df["artist"] = df["artist"].fillna("")
     df["track"] = df["track"].fillna("")
     df["album"] = df["album"].fillna("")
@@ -35,7 +35,7 @@ def _prep(df: pd.DataFrame) -> pd.DataFrame:
 
 def list_periods(df: pd.DataFrame, period: str) -> list[dict]:
     """선택 가능한 기간 목록 (최신순). 월간: 'YYYY-MM', 주간: 그 주 월요일 'YYYY-MM-DD'."""
-    dt = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(KST)
+    dt = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     if period == "month":
         keys = dt.dt.strftime("%Y-%m")
     elif period == "year":
@@ -48,15 +48,15 @@ def list_periods(df: pd.DataFrame, period: str) -> list[dict]:
     out = []
     for key, n in counts.items():
         if period == "week":
-            start = pd.Timestamp(key, tz=KST)
+            start = pd.Timestamp(key, tz=timeutil.tz_name())
             end = start + pd.Timedelta(days=7)
             label = f"{key} ~ {(start + pd.Timedelta(days=6)):%m-%d}"
         elif period == "year":
-            start = pd.Timestamp(f"{key}-01-01", tz=KST)
+            start = pd.Timestamp(f"{key}-01-01", tz=timeutil.tz_name())
             end = start + pd.DateOffset(years=1)
             label = f"{key}년"
         else:
-            start = pd.Timestamp(key + "-01", tz=KST)
+            start = pd.Timestamp(key + "-01", tz=timeutil.tz_name())
             end = start + pd.DateOffset(months=1)
             label = key
         # partial: 기록이 이 기간 전체를 덮지 못함(진행 중이거나 데이터 시작/끊김)
@@ -67,17 +67,17 @@ def list_periods(df: pd.DataFrame, period: str) -> list[dict]:
 
 def _bounds(period: str, anchor: str | None, data_last: pd.Timestamp):
     if period == "month":
-        start = pd.Timestamp(anchor + "-01", tz=KST) if anchor else data_last.normalize().replace(day=1)
+        start = pd.Timestamp(anchor + "-01", tz=timeutil.tz_name()) if anchor else data_last.normalize().replace(day=1)
         end = start + pd.DateOffset(months=1)
         prev_start = start - pd.DateOffset(months=1)
         label = f"{start.year}년 {start.month}월"
     elif period == "year":
-        start = pd.Timestamp(f"{anchor}-01-01", tz=KST) if anchor else data_last.normalize().replace(month=1, day=1)
+        start = pd.Timestamp(f"{anchor}-01-01", tz=timeutil.tz_name()) if anchor else data_last.normalize().replace(month=1, day=1)
         end = start + pd.DateOffset(years=1)
         prev_start = start - pd.DateOffset(years=1)
         label = f"{start.year}년"
     else:
-        day = pd.Timestamp(anchor, tz=KST) if anchor else data_last
+        day = pd.Timestamp(anchor, tz=timeutil.tz_name()) if anchor else data_last
         start = day.normalize() - pd.Timedelta(days=day.weekday())
         end = start + pd.Timedelta(days=7)
         prev_start = start - pd.Timedelta(days=7)
@@ -200,7 +200,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
     lines.append(
         f"당신은 음악 청취 데이터를 분석하는 전문가입니다. 아래는 제 {title} 청취 기록({label})을 "
         f"{prev_label}{particle} 비교해 정리한 수치 데이터입니다 (해석은 최소화하고 계산된 수치/표 위주). "
-        f"모든 시각은 한국 시간(KST) 기준입니다.{week_note} 이 데이터를 바탕으로 분석해 주세요.\n"
+        f"모든 시각은 {timeutil.describe()} 기준입니다.{week_note} 이 데이터를 바탕으로 분석해 주세요.\n"
     )
 
     # 1. 기간 요약
@@ -282,7 +282,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
         lines.append(f"추이: {_sparkline(month_vals)}  값: {month_vals}  (첫 달/마지막 달은 일부 기간일 수 있음)")
         years = sorted(df["datetime_kst"].dt.year.unique())
         year_vals = [
-            len(_slice(df, pd.Timestamp(f"{y}-01-01", tz=KST), pd.Timestamp(f"{y + 1}-01-01", tz=KST))) for y in years
+            len(_slice(df, pd.Timestamp(f"{y}-01-01", tz=timeutil.tz_name()), pd.Timestamp(f"{y + 1}-01-01", tz=timeutil.tz_name()))) for y in years
         ]
         lines.append("")
         lines.append("### 연도별 청취량 추이")
@@ -395,7 +395,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
         hours = (s["end"] - s["start"]).total_seconds() / 3600
         flag = "새벽 장시간 연속 재생 → 자는 동안 켜져 있던 기록일 수 있음" if s["start"].hour < 6 and hours >= EARLY_LONG_SESSION_HOURS else ""
         srows.append([f"{s['start']:%m-%d %H:%M}~{s['end']:%H:%M}", s["n"], f"{hours:.1f}h", s["top_artist"], flag])
-    lines.append(_table(["세션(KST)", "곡 수", "경과", "주요 아티스트(곡 수)", "참고"], srows))
+    lines.append(_table([f"세션({timeutil.short()})", "곡 수", "경과", "주요 아티스트(곡 수)", "참고"], srows))
     lines.append("")
 
     # 6. 장르 / 언어권 / 집중도

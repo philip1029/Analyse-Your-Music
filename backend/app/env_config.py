@@ -3,6 +3,8 @@ from pathlib import Path
 
 from dotenv import dotenv_values, set_key, unset_key
 
+from app import timeutil
+
 ENV_PATH = Path(__file__).resolve().parent.parent.parent / ".env"
 
 # Apple Music 개인정보 내보내기 폴더에서 앱이 읽는 파일 (없어도 앱은 Last.fm 데이터만으로 동작하고, 해당 기능만 건너뛴다)
@@ -65,6 +67,7 @@ def get_config_status() -> dict:
     return {
         "has_api_key": bool(values.get("LASTFM_API_KEY")),
         "username": lastfm_username() or "",
+        "timezone": timeutil.tz_name(),                      # 날짜·시간대 계산에 쓰는 시간대 (.env 의 TIMEZONE, 없으면 이 컴퓨터의 시간대)
         "has_listenbrainz_token": bool(_env_value("LISTENBRAINZ_TOKEN")),
         "listenbrainz_username": _env_value("LISTENBRAINZ_USERNAME"),
         "apple_dir": apple_dir,

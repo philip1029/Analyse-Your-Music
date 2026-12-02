@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { BASE_URL } from "./config";
+import { shiftDay, todayStr } from "./tz";
 
 // 기간 선택 한 곳으로 통합:
 //   [ 2026년 9월 ▾ ]  ← 누르면 빠른 선택 / 연도 / 직접 입력 팝오버
@@ -10,7 +11,6 @@ export type PeriodRange = { start?: string; end?: string; label: string };
 type MonthInfo = { key: string; label: string; scrobbles: number; partial: boolean };
 
 const two = (n: number) => String(n).padStart(2, "0");
-const iso = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
 export const ALL_TIME: PeriodRange = { label: "전체 기간" };
 
@@ -24,10 +24,8 @@ export function yearRange(year: number): PeriodRange {
 }
 
 function lastDays(n: number): PeriodRange {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - n);
-  return { start: iso(start), end: iso(end), label: `최근 ${n}일` };
+  const end = todayStr();                                  // 서버가 정한 시간대의 오늘
+  return { start: shiftDay(end, -n), end, label: `최근 ${n}일` };
 }
 
 const MUTED = "var(--text-3)";

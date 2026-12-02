@@ -17,10 +17,10 @@ import hashlib
 import math
 import random
 import re
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
+from app import timeutil
 
 from app.analysis.keys import name_key, resolve_all
 
@@ -77,7 +77,7 @@ def load_config(path: Path | None = None) -> dict[str, float]:
 def album_table(df: pd.DataFrame) -> pd.DataFrame:
     """앨범(키)별 재생 수·들은 날 수·곡 수·처음/마지막으로 들은 날 + 대표 아티스트와 이름. 아티스트별 재생 수도 붙인다."""
     keys, reps, names = resolve_all(df, "album")
-    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert("Asia/Seoul")
+    kst = pd.to_datetime(df["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
     work = pd.DataFrame({
         "key": keys, "artist": reps, "name": names,
         "day": kst.dt.strftime("%Y-%m-%d"),
@@ -157,7 +157,7 @@ def _pick(cands: list[dict], n: int, pool: int, rng: random.Random, used: set[st
 
 def build_recommendations(df: pd.DataFrame, today: str | None = None, salt: int = 0, cfg: dict | None = None) -> dict:
     cfg = cfg or load_config()
-    seed_day = today or date.today().isoformat()
+    seed_day = today or timeutil.today().isoformat()
     empty = {"date": seed_day, "salt": salt, "ref": None, "categories": [{"id": c, "label": l, "hint": h, "total": 0, "picks": []} for c, l, h in CATEGORIES]}
     if df is None or len(df) == 0:
         return empty

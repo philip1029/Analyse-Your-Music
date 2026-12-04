@@ -31,8 +31,8 @@ from app.musicbrainz import artist_matches, norm
 CACHE_NAME = "album_registry.json"
 LOCK_NAME = "album_registry.lock"
 LOCK_FRESH_SEC = 120         # 잠금 파일이 이 안에 갱신됐으면 조회가 돌고 있는 것으로 본다 (조회는 앨범마다 잠금을 갱신한다)
-VERSION = 5                  # 판정 규칙이 바뀌면 올린다: 낮은 버전의 항목은 '아직 확인 안 함'으로 보고 다시 조회한다
-TRUSTED_OLD = {2, 3, 4}      # 이전 판정에서 "등록됨"이던 항목은 새 판정도 같아서 다시 조회하지 않는다. 단 mb_artist 가 있던 항목은 옛 판정이 크레딧 표기를 대표 이름으로 잘못 쓸 수 있어서 다시 조회한다
+VERSION = 8                  # 판정 규칙이 바뀌면 올린다: 낮은 버전의 항목은 '아직 확인 안 함'으로 보고 다시 조회한다
+TRUSTED_OLD = {2, 3, 4, 5, 6, 7}      # 이전 판정에서 "등록됨"이던 항목은 새 판정도 같아서 다시 조회하지 않는다. 단 mb_artist 가 있던 항목은 옛 판정이 크레딧 표기를 대표 이름으로 잘못 쓸 수 있어서 다시 조회한다
 SAVE_EVERY = 5               # 이만큼 조회할 때마다 캐시를 저장한다 (중간에 멈춰도 남고, 화면의 진행 상황도 갱신된다)
 MAX_CANDIDATES = 6
 MIN_LEN = 3                  # 정규화한 이름이 이보다 짧으면 포함 관계로 후보를 고르지 않는다 (너무 많이 걸린다)
@@ -43,6 +43,11 @@ MAX_TRANSIENT_RUN = 3        # 일시적 오류가 이만큼 연달아 나면 �
 def _related(want: str, got: str) -> bool:
     """정규화한 두 이름이 서로 다르면서 한쪽이 다른 쪽을 포함하는가."""
     return want != got and min(len(want), len(got)) >= MIN_LEN and (want in got or got in want)
+
+
+def _spelling(hit: dict, album: str):
+    """MusicBrainz 의 앨범 제목이 내 표기와 글자가 다르면(띄어쓰기·기호·대소문자만 다른 경우 등) 그 제목. 같으면 None."""
+    return hit["title"] if hit["title"] != album else None
 
 
 def classify(mb, artist: str, album: str, alias: str | None = None, names: dict | None = None):
@@ -57,8 +62,9 @@ def classify(mb, artist: str, album: str, alias: str | None = None, names: dict 
     if st != "ok":
         return st, None
     same = _same_artist(hits, artist)
-    if any(norm(h["title"]) in wants for h in same):
-        return "ok", {"registered": True, "candidates": [], "mb_artist": None}
+    exact = next((h for h in same if norm(h["title"]) in wants), None)
+    if exact:
+        return "ok", {"registered": True, "candidates": [], "mb_artist": None, "mb_title": _spelling(exact, album)}
     cands = [{**_cand(h), "same_artist": True} for h in same if _related(want, norm(h["title"]))]
     official = None
     if not cands:                                            # 아티스트 표기가 MusicBrainz 와 다른 경우 (한글 이름 등): 그쪽 이름으로 다시 찾는다
@@ -77,8 +83,9 @@ def classify(mb, artist: str, album: str, alias: str | None = None, names: dict 
             if st != "ok":
                 return st, None
             same = _same_artist(hits, official)
-            if any(norm(h["title"]) in wants for h in same):
-                return "ok", {"registered": True, "candidates": [], "mb_artist": official}
+            exact = next((h for h in same if norm(h["title"]) in wants), None)
+            if exact:
+                return "ok", {"registered": True, "candidates": [], "mb_artist": official, "mb_title": _spelling(exact, album)}
             cands = [{**_cand(h), "same_artist": True} for h in same if _related(want, norm(h["title"]))]
     if not cands:                                            # 그래도 없으면 아티스트를 빼고 제목만으로 한 번 더
         st, hits = _gather(mb, variants)
@@ -89,7 +96,7 @@ def classify(mb, artist: str, album: str, alias: str | None = None, names: dict 
         credited = _strict_artist(hits, artist)           # 아티스트를 뺀 검색이라 이름이 정확히 같은 것만 인정한다 (Kill Bill 이 Kill Bill: The Rapper 로 잘못 맞는 것을 막는다)
         exact = next((h for h in credited if norm(h["title"]) in wants), None)
         if exact:
-            return "ok", {"registered": True, "candidates": [], "mb_artist": _canonical_for(exact, artist)}
+            return "ok", {"registered": True, "candidates": [], "mb_artist": _canonical_for(exact, artist), "mb_title": _spelling(exact, album)}
         cands = [{**_cand(h), "same_artist": True} for h in credited if _related(want, norm(h["title"]))]
         cands += [{**_cand(h), "same_artist": False} for h in hits if h not in credited
                   and norm(h["title"]) != want and want in norm(h["title"]) and len(want) >= MIN_LEN]
@@ -113,7 +120,23 @@ def _gather(mb, variants, artist=None):
         out += hits
         if any(norm(h["title"]) == norm(v) for h in hits):
             break                                            # 이미 같은 제목을 찾았으면 더 부르지 않는다
+        for part in _title_parts(v) if artist else []:       # "A/B" 처럼 기호로 이어진 제목은 통째로는 검색에 안 걸리는 일이 있다 (MusicBrainz 의 "A / B"): 아티스트로 좁히고 한 부분만으로 찾는다
+            st, more = mb.release_group_hits(part, artist)
+            if st != "ok":
+                return st, []
+            exact = [h for h in more if norm(h["title"]) == norm(v)]
+            out += exact                                     # 제목 전체가 같은 결과만 쓴다 (엉뚱한 후보를 늘리지 않는다)
+            if exact:
+                return "ok", out
     return "ok", out
+
+
+def _title_parts(title: str) -> list[str]:
+    """기호(/ : - 등)로 나뉜 제목의 부분들 (3글자 이상, 긴 것부터, 최대 2개). 기호가 없어 나뉘지 않으면 빈 목록."""
+    parts = [p.strip() for p in re.split(r"[^\w\s]+", title) if p.strip()]       # 공백이 아니라 기호만 나눈다
+    if len(parts) < 2:
+        return []
+    return sorted((p for p in parts if len(p) >= MIN_LEN), key=lambda p: (-len(p), p))[:2]
 
 
 def _strict_artist(hits, artist):
@@ -166,7 +189,12 @@ def _today() -> str:
 def _current(entry) -> bool:
     if not entry:
         return False
-    return entry.get("v") == VERSION or (entry.get("v") in TRUSTED_OLD and bool(entry.get("registered")) and not entry.get("mb_artist"))
+    if entry.get("v") == VERSION:
+        return True
+    if entry.get("v") in TRUSTED_OLD and bool(entry.get("registered")) and not entry.get("mb_artist"):
+        return True
+    # v7 → v8 은 "등록됨" 항목에 MusicBrainz 표기(mb_title)를 더했을 뿐이라, v7 의 "등록 안 됨" 판정은 그대로 유효하다
+    return entry.get("v") == 7 and not entry.get("registered")
 
 
 def state_of(entry, renamed_from: str | None = None) -> str:
@@ -271,7 +299,7 @@ def list_items(pairs, cache: dict, state: str, q: str, limit: int, offset: int, 
             continue
         e = entry if _current(entry) else {}
         rows.append({"artist": artist, "album": album, "plays": plays, "state": s, "candidates": e.get("candidates", []),
-                     "mb_artist": e.get("mb_artist"), "checked": e.get("checked"), "renamed_from": renamed.get(key)})
+                     "mb_artist": e.get("mb_artist"), "mb_title": e.get("mb_title"), "checked": e.get("checked"), "renamed_from": renamed.get(key)})
     return {"total": len(rows), "counts": counts, "items": rows[offset:offset + limit]}
 
 

@@ -65,6 +65,17 @@ class TitlesAndPreviewTest(unittest.TestCase):
         self.assertEqual(p["collisions"], 1)
         self.assertIn("겹쳐서", p["error"])
 
+    def test_renaming_back_replaces_the_opposite_rule(self):
+        """‘Romance → 로맨스’ 규칙이 있을 때 ‘로맨스 → Romance’ 로 바꾸면 거부하지 않고 옛 규칙을 새 규칙으로 바꾼다."""
+        with tempfile.TemporaryDirectory() as d:
+            rules = Path(d) / "title_merge.txt"
+            add_rule(rules, "album", "김사월", "Romance", "로맨스")
+            p = preview(self.df, "album", "김사월", "로맨스", "Romance", rules, allow_new=True)
+            self.assertIsNone(p["error"])
+            self.assertTrue(p["reverses"])
+            add_rule(rules, "album", "김사월", "로맨스", "Romance")
+            self.assertEqual([(r["variant"], r["canonical"]) for r in load_rules(rules)], [("로맨스", "Romance")])
+
 
 class ScriptRulesTest(unittest.TestCase):
     def test_manual_rule_maps_only_that_artist_and_prefers_final_spelling(self):

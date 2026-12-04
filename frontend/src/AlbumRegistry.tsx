@@ -8,7 +8,7 @@ import { CAT, MUTED } from "./theme";
 
 type State = "unregistered" | "renamed_missing" | "unchecked" | "ignored" | "registered";
 type Candidate = { title: string; artist: string; year: string | null; same_artist: boolean };
-type Item = { artist: string; album: string; plays: number; state: State; candidates: Candidate[]; mb_artist: string | null; checked: string | null; renamed_from: string | null };
+type Item = { artist: string; album: string; plays: number; state: State; candidates: Candidate[]; mb_artist: string | null; mb_title: string | null; checked: string | null; renamed_from: string | null };
 type Counts = Record<State, number>;
 type Page = { error?: string; total: number; counts: Counts; items: Item[]; running: boolean };
 
@@ -69,7 +69,7 @@ function Row({ item, onRenamed, onChanged, onArtistRenamed }: {
     setBusy(true);
     setError(null);
     post("/api/album-registry/item", { artist: item.artist, album: item.album, ...body })
-      .then((d) => (d.error ? setError(d.error) : onChanged({ ...item, state: d.state, candidates: d.candidates ?? [], mb_artist: d.mb_artist ?? null })))
+      .then((d) => (d.error ? setError(d.error) : onChanged({ ...item, state: d.state, candidates: d.candidates ?? [], mb_artist: d.mb_artist ?? null, mb_title: d.mb_title ?? null })))
       .catch((e) => setError(e.message))
       .finally(() => setBusy(false));
   };
@@ -105,6 +105,12 @@ function Row({ item, onRenamed, onChanged, onArtistRenamed }: {
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{item.album}</div>
           <div style={{ color: MUTED, fontSize: "0.82rem", overflowWrap: "anywhere" }}>{item.artist} · {item.plays.toLocaleString()}회</div>
+          {item.state === "registered" && item.mb_title && (
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: "0.82rem", marginTop: 2 }}>
+              <span style={{ overflowWrap: "anywhere" }}>MusicBrainz 표기는 ‘{item.mb_title}’ 이에요 (글자만 달라서 등록됨으로 봐요).</span>
+              <button type="button" disabled={busy} onClick={() => setPending(item.mb_title)} style={smallBtn(!busy)}>이 표기로 바꾸기</button>
+            </div>
+          )}
           {item.mb_artist && (
             <div style={{ color: MUTED, fontSize: "0.8rem", overflowWrap: "anywhere" }}>
               MusicBrainz 에는 아티스트가 ‘{item.mb_artist}’ 로 등록돼 있어요{item.state === "registered" ? " (앨범 이름은 같아서 바꿀 게 없어요)" : ""}.

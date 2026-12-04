@@ -313,7 +313,7 @@ function listSlide(kind: Cat3, items: Top[], tint: string): Slide {
             {items.map((it, i) => (
               <li key={`${it.name}-${it.artist ?? ""}-${i}`}>
                 <span className="r">{i + 1}</span>
-                {kind === "artist" ? <Thumb kind="artist" artist={it.name} em={2.6} keep /> : <Thumb kind="album" artist={it.artist} album={kind === "album" ? it.name : it.album} em={2.6} keep />}
+                {kind === "artist" ? <Thumb kind="artist" artist={it.name} em={2.4} keep /> : <Thumb kind="album" artist={it.artist} album={kind === "album" ? it.name : it.album} em={2.4} keep />}
                 <span className="t">
                   <b>{it.name}</b>
                   <span>{[it.seconds ? minText(it.seconds) : null, `${nf(it.count)}번`, kind === "artist" ? null : it.artist].filter(Boolean).join(" · ")}</span>

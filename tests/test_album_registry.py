@@ -46,6 +46,29 @@ class FakeMB:
 
 
 class ClassifyTest(unittest.TestCase):
+    def test_title_joined_by_a_slash_is_found_through_one_part(self):
+        """MusicBrainz 검색이 "A/B" 통째로는 못 찾지만 "A / B" 로 등록돼 있고 한 부분(TORCH)으로는 찾아지는 경우."""
+        class SlashMB(FakeMB):
+            def release_group_hits(self, album, artist=None, limit=25):
+                self.calls.append((album, artist))
+                return "ok", [hit("時を刻む唄 / TORCH", "Lia", "2008")] if album == "TORCH" and artist else []
+
+        mb = SlashMB()
+        st, entry = reg.classify(mb, "Lia", "時を刻む唄/TORCH")
+        self.assertEqual((st, entry["registered"]), ("ok", True))
+
+    def test_registered_with_different_spelling_keeps_the_musicbrainz_title(self):
+        mb = FakeMB(by_artist={"メグメル/だんご大家族": [hit("メグメル / だんご大家族", "eufonius")]})
+        _, entry = reg.classify(mb, "eufonius", "メグメル/だんご大家族")
+        self.assertEqual((entry["registered"], entry["mb_title"]), (True, "メグメル / だんご大家族"))
+        mb = FakeMB(by_artist={"Same": [hit("Same", "eufonius")]})
+        self.assertIsNone(reg.classify(mb, "eufonius", "Same")[1]["mb_title"])           # 글자까지 같으면 바꿀 게 없다
+
+    def test_title_parts_only_for_titles_with_separators(self):
+        self.assertEqual(reg._title_parts("時を刻む唄/TORCH"), ["TORCH", "時を刻む唄"])
+        self.assertEqual(reg._title_parts("Plain Title"), [])
+        self.assertEqual(reg._title_parts("Single"), [])
+
     def test_exact_title_is_registered_even_with_different_case_and_accents(self):
         mb = FakeMB(by_artist={"re": [hit("RE", "Café Tacvba")]})
         st, entry = reg.classify(mb, "cafe tacvba", "re")
@@ -396,6 +419,7 @@ class ClientHitsTest(unittest.TestCase):
         st, hits = mb.release_group_hits("X", "Leaf")
         self.assertEqual((st, hits[0]["title"], hits[0]["artist"], hits[0]["year"]), ("ok", "X Y", "Leaf", "1997"))
         self.assertIn('artist:"Leaf"', mb.session.params[0]["query"])
+        self.assertIn('artistname:"Leaf"', mb.session.params[0]["query"])           # 표기(HYUKOH)와 대표 이름(혁오) 둘 다로 찾는다
         mb.release_group_hits("X")
         self.assertNotIn("artist:", mb.session.params[1]["query"])
 

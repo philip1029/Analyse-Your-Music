@@ -6,6 +6,7 @@ Cover Art Archive)와 아티스트 사진(Deezer) 호스트만 허용하고 큰 
 리다이렉트는 Cover Art Archive 가 실제 파일(archive.org)로 보내는 것 때문에 따라가되, 매 단계 주소를 다시 검사한다.
 """
 
+import time
 from urllib.parse import urlparse
 
 import requests
@@ -14,6 +15,8 @@ ALLOWED_HOSTS = {"lastfm-img.freetls.fastly.net", "coverartarchive.org", "archiv
 ALLOWED_SUFFIXES = (".dzcdn.net", ".archive.org")
 MAX_REDIRECTS = 4
 MAX_BYTES = 5 * 1024 * 1024
+RETRIES = 2                   # 이미지 서버(Last.fm CDN 등)가 잠깐 404·5xx 를 내는 일이 있어서, 그런 응답과 연결 오류는 이만큼 다시 시도한다
+RETRY_WAIT = 0.6
 
 
 def is_allowed(url: str) -> bool:
@@ -27,12 +30,32 @@ def is_allowed(url: str) -> bool:
     return host in ALLOWED_HOSTS or host.endswith(ALLOWED_SUFFIXES)
 
 
+def _get(url: str):
+    """GET 한 번 (일시적인 404·429·5xx 와 연결 오류는 잠깐 쉬고 다시). 끝내 안 되면 마지막 응답을 돌려주거나 ValueError."""
+    last = None
+    for attempt in range(RETRIES + 1):
+        if attempt:
+            time.sleep(RETRY_WAIT)
+        try:
+            resp = requests.get(url, timeout=10, stream=True, allow_redirects=False)
+        except requests.RequestException as e:
+            last = e
+            continue
+        if resp.status_code in (404, 429) or resp.status_code >= 500:
+            last = resp
+            continue
+        return resp
+    if isinstance(last, Exception):
+        raise ValueError(f"이미지를 받지 못했습니다 ({type(last).__name__}).")
+    return last
+
+
 def fetch_image(url: str) -> tuple[bytes, str]:
     """(이미지 바이트, content-type). 허용되지 않은 주소나 이미지가 아닌 응답이면 ValueError."""
     for _ in range(MAX_REDIRECTS + 1):
         if not is_allowed(url):
             raise ValueError("허용되지 않은 이미지 주소입니다.")
-        resp = requests.get(url, timeout=10, stream=True, allow_redirects=False)
+        resp = _get(url)
         if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
             from urllib.parse import urljoin
             url = urljoin(url, resp.headers["location"])

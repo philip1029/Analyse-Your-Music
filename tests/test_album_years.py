@@ -290,6 +290,26 @@ class LookupTest(unittest.TestCase):
         ov_path.write_text("a :: b -> 1985\n", encoding="utf-8")
         self.assertEqual(lookup.get("A", "B"), {"year": 1985, "src": "manual"})
 
+    def test_year_saved_under_the_name_before_an_artist_merge_is_still_found(self):
+        import os
+        d = Path(tempfile.mkdtemp())
+        rules_dir = d / "rules"
+        rules_dir.mkdir()
+        (rules_dir / "artist_merge.txt").write_text("Old Name & X -> New Name\n", encoding="utf-8")
+        cache_path = d / ay.CACHE_NAME
+        ay.save_cache(cache_path, {ay.cache_key("Old Name & X", "Album"): {"year": 1941, "src": "apple", "tried": 1}})
+        old = os.environ.get("AYM_RULES_DIR")
+        os.environ["AYM_RULES_DIR"] = str(rules_dir)
+        try:
+            lookup = ay.AlbumYearLookup(cache_path, d / "album_years.txt")
+            self.assertEqual(lookup.get("New Name", "Album")["year"], 1941)
+            self.assertIsNone(lookup.get("Other", "Album"))
+        finally:
+            if old is None:
+                os.environ.pop("AYM_RULES_DIR", None)
+            else:
+                os.environ["AYM_RULES_DIR"] = old
+
 
 class SetOverrideTest(unittest.TestCase):
     def path(self, text=None):

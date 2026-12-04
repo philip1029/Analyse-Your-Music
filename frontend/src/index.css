@@ -313,7 +313,7 @@ a { color: inherit; }
 .aym-story-thumb { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin: 0 0.12em; border-radius: 0.22em; object-fit: cover; background: rgba(255, 255, 255, 0.2); }
 .aym-story-thumb.round { border-radius: 50%; }
 .aym-story-list { list-style: none; padding: 0; margin: 2cqw 0 0; font-size: 3.9cqw; }
-.aym-story-list li { display: flex; align-items: center; gap: 3cqw; padding: 1.7cqw 0; }
+.aym-story-list li { display: flex; align-items: center; gap: 3cqw; padding: 1.5cqw 0; }
 .aym-story-list .r { width: 7cqw; flex-shrink: 0; text-align: right; font-size: 4.4cqw; font-weight: 800; color: rgba(255, 255, 255, 0.78); font-variant-numeric: tabular-nums; }
 .aym-story-list .t { min-width: 0; flex: 1; }
 .aym-story-list .t b { display: block; font-size: 3.9cqw; font-weight: 800; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

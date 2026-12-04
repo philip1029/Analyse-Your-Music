@@ -446,4 +446,16 @@ class AlbumYearLookup:
         y = override_for(self._overrides, artist, album)
         if y:
             return {"year": y, "src": "manual"}
-        return self._albums.get(cache_key(artist, album))
+        entry = self._albums.get(cache_key(artist, album))
+        if entry is not None and entry.get("year"):
+            return entry
+        # 아티스트를 병합해서 이름이 바뀐 앨범: 병합 전 이름으로 저장된 연도(수동 보정 포함)를 이어 쓴다
+        from app.analysis.keys import merged_sources
+        for old in merged_sources(artist):
+            y = override_for(self._overrides, old, album)
+            if y:
+                return {"year": y, "src": "manual"}
+            old_entry = self._albums.get(cache_key(old, album))
+            if old_entry is not None and old_entry.get("year"):
+                return old_entry
+        return entry

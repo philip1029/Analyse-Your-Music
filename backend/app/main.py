@@ -442,7 +442,7 @@ def album_registry_item(body: AlbumRegistryBody):
         entry = cache.get(album_years.cache_key(body.artist, body.album))
     finally:
         album_registry.unlock(DATA_DIR)
-    return {"state": album_registry.state_of(entry, _renamed_albums().get(album_years.cache_key(body.artist, body.album))), "candidates": (entry or {}).get("candidates", []), "mb_artist": (entry or {}).get("mb_artist")}
+    return {"state": album_registry.state_of(entry, _renamed_albums().get(album_years.cache_key(body.artist, body.album))), "candidates": (entry or {}).get("candidates", []), "mb_artist": (entry or {}).get("mb_artist"), "mb_title": (entry or {}).get("mb_title")}
 
 
 @app.get("/api/album-registry/bulk-plan")

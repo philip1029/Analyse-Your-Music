@@ -107,18 +107,25 @@ class MusicBrainz:
     # ------------------------------------------------------------------ 앨범 커버
 
     def release_groups(self, artist, album):
-        """(상태, [release-group id]) 제목이 같고 아티스트가 맞는 것만, 검색 점수 순."""
-        st, data = self.get("release-group/", {"query": f"releasegroup:{phrase(album)} AND artist:{phrase(artist)}", "limit": 10})
-        if st != "ok":
-            return st, []
-        ids = [rg["id"] for rg in data.get("release-groups", [])
-               if norm(rg.get("title")) == norm(album) and any(artist_matches(artist, n) for n in credit_names(rg.get("artist-credit")))]
+        """(상태, [release-group id]) 제목이 같고 아티스트가 맞는 것만, 검색 점수 순.
+        아티스트는 표기(artist)와 대표 이름(artistname) 둘 다로 찾고, "A/B" 처럼 기호로 이어진 제목은 통째로 안 걸리는 일이 있어 한 부분으로도 찾는다."""
+        ids = []
+        parts = [p.strip() for p in re.split(r"[^\w\s]+", str(album)) if p.strip()]
+        queries = [album] + (sorted((p for p in parts if len(p) >= 3), key=lambda p: (-len(p), p))[:2] if len(parts) > 1 else [])
+        for title in queries:
+            st, data = self.get("release-group/", {"query": f"releasegroup:{phrase(title)} AND (artist:{phrase(artist)} OR artistname:{phrase(artist)})", "limit": 10})
+            if st != "ok":
+                return st, []
+            ids = [rg["id"] for rg in data.get("release-groups", [])
+                   if norm(rg.get("title")) == norm(album) and any(artist_matches(artist, n) for n in credit_names(rg.get("artist-credit")))]
+            if ids:
+                break
         return "ok", ids
 
     def release_group_hits(self, album, artist=None, limit=25):
-        """(상태, [{"title", "artist", "credits", "canon", "year"}]) 검색 점수 순. credits = 릴리스에 표기된 이름들, canon = MusicBrainz 의 대표 아티스트 이름들. artist 를 주면 그 아티스트로 좁히고, 없으면 제목만으로 찾는다.
+        """(상태, [{"title", "artist", "credits", "canon", "year"}]) 검색 점수 순. credits = 릴리스에 표기된 이름들, canon = MusicBrainz 의 대표 아티스트 이름들. artist 를 주면 그 아티스트로 좁히고 (artist = 릴리스에 표기된 이름, artistname = MusicBrainz 의 대표 이름: 혁오 의 앨범은 HYUKOH 로 표기돼 있어 표기만으로는 안 걸린다), 없으면 제목만으로 찾는다.
         제목이 같은지·아티스트가 맞는지는 판단하지 않는다 (부르는 쪽이 규칙으로 고른다)."""
-        query = f"releasegroup:{phrase(album)}" + (f" AND artist:{phrase(artist)}" if artist else "")
+        query = f"releasegroup:{phrase(album)}" + (f" AND (artist:{phrase(artist)} OR artistname:{phrase(artist)})" if artist else "")
         st, data = self.get("release-group/", {"query": query, "limit": limit})
         if st == "notfound":
             return "ok", []                                  # 검색어를 못 쓰는 경우: 일시적 오류가 아니라 "없음"

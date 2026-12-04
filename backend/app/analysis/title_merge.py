@@ -56,6 +56,8 @@ def preview(df: pd.DataFrame, kind: str, artist: str, variant: str, canonical: s
         rules = {(r["kind"], r["artist"], r["variant"]): r["canonical"] for r in load_rules(rules_path)}
         if (kind, artist, variant) in rules:
             out["error"] = f"‘{variant}’ 는 이미 ‘{rules[(kind, artist, variant)]}’ 로 합치는 규칙이 있어요."
+        elif rules.get((kind, artist, canonical)) == variant:
+            out["reverses"] = True                       # 이전에 ‘통일 이름 → 변형’으로 합쳤던 것을 거꾸로 돌리는 이름 바꾸기: 옛 규칙은 새 규칙이 대신한다
         elif (kind, artist, canonical) in rules:
             out["error"] = f"‘{canonical}’ 는 이미 ‘{rules[(kind, artist, canonical)]}’ 로 합치는 규칙이 있어서 통일 이름이 될 수 없어요."
         elif kind == "track":
@@ -72,14 +74,14 @@ def _line(kind: str, artist: str, variant: str, canonical: str) -> str:
     return f"{kind} :: {artist} :: {variant} -> {canonical}"
 
 
+def _without_inverse(text: str, items: list[tuple[str, str, str, str]]) -> str:
+    """새 규칙(변형 -> 통일)과 정반대인 옛 규칙(통일 -> 변형) 줄을 뺀다. 둘이 같이 있으면 서로 되돌려서 규칙이 모순이 된다."""
+    inverse = {_line(k, a.strip(), c.strip(), v.strip()) for k, a, v, c in items}
+    return "".join(ln for ln in text.splitlines(keepends=True) if ln.strip() not in inverse)
+
+
 def add_rule(path: Path, kind: str, artist: str, variant: str, canonical: str) -> str | None:
-    before = path.read_text(encoding="utf-8") if path.exists() else None
-    text = before if before is not None else "# 직접 합치는 곡/앨범 제목: 곡|앨범 :: 아티스트 :: 변형 -> 통일 표기 (한 줄에 하나)\n"
-    if text and not text.endswith("\n"):
-        text += "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)               # data/rules/ 가 아직 없을 수 있다
-    path.write_text(text + _line(kind, artist.strip(), variant.strip(), canonical.strip()) + "\n", encoding="utf-8")
-    return before
+    return add_rules(path, [(kind, artist, variant, canonical)])
 
 
 def add_rules(path: Path, items: list[tuple[str, str, str, str]]) -> str | None:
@@ -89,6 +91,7 @@ def add_rules(path: Path, items: list[tuple[str, str, str, str]]) -> str | None:
     if text and not text.endswith("\n"):
         text += "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
+    text = _without_inverse(text, items)
     path.write_text(text + "".join(_line(k, a.strip(), v.strip(), c.strip()) + "\n" for k, a, v, c in items), encoding="utf-8")
     return before
 

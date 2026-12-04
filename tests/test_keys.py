@@ -2,7 +2,9 @@
     python3 -m unittest discover -s tests -v
 """
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -92,6 +94,56 @@ class CreditClusterTest(unittest.TestCase):
     def test_nothing_but_empty_artists_keeps_plain_name(self):
         keys, reps = resolve_keys(albums(("", "Solo")), "album")
         self.assertEqual((list(keys), list(reps)), (["Solo"], [""]))
+
+
+class MergeHistoryClusterTest(unittest.TestCase):
+    """사용자가 병합한 이름(artist_merge.txt)의 크레딧 구성 요소를 기억해, 병합해도 같은 곡이 둘로 갈라지지 않는다."""
+
+    def run_with_rules(self, text):
+        old = os.environ.get("AYM_RULES_DIR")
+        with tempfile.TemporaryDirectory() as d:
+            if text is not None:
+                (Path(d) / "artist_merge.txt").write_text(text, encoding="utf-8")
+            os.environ["AYM_RULES_DIR"] = d
+            try:
+                df = albums(*[("Lia", "Air OST")] * 6, *[("VISUAL ARTS / Key", "Air OST")] * 2)
+                return unique_count(df, "album")
+            finally:
+                if old is None:
+                    os.environ.pop("AYM_RULES_DIR", None)
+                else:
+                    os.environ["AYM_RULES_DIR"] = old
+
+    def test_without_history_the_merged_name_splits_from_the_original_credit(self):
+        self.assertEqual(self.run_with_rules(None), 2)
+
+    def test_merge_rule_keeps_both_spellings_as_one_item(self):
+        self.assertEqual(self.run_with_rules("LIA & VISUAL ARTS / Key -> Lia\n"), 1)
+
+    def test_chained_merge_rules_also_carry_over(self):
+        self.assertEqual(self.run_with_rules("LIA & VISUAL ARTS / Key -> Lia 2\nLia 2 -> Lia\n"), 1)
+
+    def test_merged_targets_follow_chains_and_select_rows_finds_old_names(self):
+        from app.analysis.library import select_rows
+        old = os.environ.get("AYM_RULES_DIR")
+        with tempfile.TemporaryDirectory() as d:
+            rules_dir = Path(d) / "rules"
+            rules_dir.mkdir()
+            (rules_dir / "artist_merge.txt").write_text("LIA & V / K -> Lia 2\n", encoding="utf-8")
+            (Path(d) / "artist_canonical.txt").write_text("Lia 2 -> Lia\n", encoding="utf-8")      # 자동 정리 목록은 규칙 폴더 옆(data/)에 있다
+            os.environ["AYM_RULES_DIR"] = str(rules_dir)
+            try:
+                from app.analysis.keys import merged_targets
+                self.assertEqual(merged_targets("LIA & V / K"), ["Lia", "Lia 2"])
+                df = albums(*[("Lia", "Air OST")] * 3)
+                df["track"] = "Song"
+                self.assertEqual(len(select_rows(df, "track", "LIA & V / K", "Song")), 3)      # 병합 전 이름으로 찾아도 병합된 이름의 행
+                self.assertEqual(len(select_rows(df, "track", "Nobody", "Song")), 0)
+            finally:
+                if old is None:
+                    os.environ.pop("AYM_RULES_DIR", None)
+                else:
+                    os.environ["AYM_RULES_DIR"] = old
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@ import unicodedata
 
 import pandas as pd
 
+from app import rules
+
 # 공동 크레딧을 구성 요소로 나누는 구분자: "A & B", "A, B", "A / B", "A feat. B", "A with B", "A and B"
 _CREDIT_SPLIT = re.compile(r"\s*,\s*|\s*&\s*|\s+/\s+|\s+(?:feat\.?|featuring|ft\.?|with|and)\s+", re.IGNORECASE)
 
@@ -12,7 +14,63 @@ def _credit_parts(artist: str) -> set[str]:
     return {p for p in parts if p}
 
 
-def _cluster_artists(counts: dict[str, int]) -> dict[str, str]:
+_merge_cache: dict = {"sig": None, "extra": {}, "targets": {}}
+
+
+def _load_merges() -> None:
+    """병합 규칙(사용자 규칙 artist_merge.txt + 자동 정리가 만든 artist_canonical.txt 의 "변형 -> 통일 이름")을 읽어 둔다. 파일이 바뀌면 다시 읽는다."""
+    files = [rules.path("artist_merge.txt"), rules.rules_dir().parent / "artist_canonical.txt"]
+    sig = []
+    for f in files:
+        try:
+            sig.append((str(f), f.stat().st_mtime_ns))
+        except OSError:
+            sig.append((str(f), None))
+    sig = tuple(sig)
+    if _merge_cache["sig"] == sig:
+        return
+    pairs: list[tuple[str, str]] = []
+    for f, (_, m) in zip(files, sig):
+        if m is None:
+            continue
+        try:
+            for line in f.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "->" in line:
+                    v, c = (x.strip() for x in line.split("->", 1))
+                    if v and c and v != c:
+                        pairs.append((v, c))
+        except OSError:
+            continue
+    extra: dict[str, set[str]] = {}
+    targets: dict[str, set[str]] = {}
+    for _ in range(3):                                       # A -> B, B -> C 처럼 이어진 병합도 C 가 A 의 구성 요소를 갖고, A 의 끝 이름에 C 도 든다
+        for v, c in pairs:
+            extra.setdefault(c, set()).update(_credit_parts(v) | extra.get(v, set()))
+            targets.setdefault(v, set()).update({c} | targets.get(c, set()))
+    _merge_cache.update(sig=sig, extra=extra, targets=targets)
+
+
+def merge_history_parts() -> dict[str, set[str]]:
+    """사용자가 병합한 이름("변형 -> 통일 이름")의 크레딧 구성 요소를 통일 이름의 구성 요소에 더한다.
+    "LIA & VISUAL ARTS / Key" 를 "Lia" 로 병합해도 원래 이름이 VISUAL ARTS / Key 와 공유하던 구성 요소를 기억해서, 같은 곡이 둘로 갈라지지 않게 한다."""
+    _load_merges()
+    return _merge_cache["extra"]
+
+
+def merged_targets(name: str) -> list[str]:
+    """이 이름이 병합되어 바뀐 이름들 병합 전 이름으로 저장해 둔 것(즐겨찾기 등)을 지금 기록에서 찾을 때 쓴다."""
+    _load_merges()
+    return sorted(_merge_cache["targets"].get(name, ()))
+
+
+def merged_sources(name: str) -> list[str]:
+    """이 이름으로 병합된 옛 이름들. 병합 전 이름으로 저장된 캐시(앨범 커버 등)를 새 이름에서 이어 쓸 때 쓴다."""
+    _load_merges()
+    return sorted(v for v, cs in _merge_cache["targets"].items() if name in cs)
+
+
+def _cluster_artists(counts: dict[str, int], extra_parts: dict[str, set[str]] | None = None) -> dict[str, str]:
     """
     한 곡명/앨범명 아래 나온 아티스트 표기들을 "같은 크레딧"끼리 묶는다.
     구성 요소(& , / feat. 로 나눈 이름)를 하나라도 공유하면 같은 묶음이다.
@@ -30,7 +88,7 @@ def _cluster_artists(counts: dict[str, int]) -> dict[str, str]:
 
     owner: dict[str, str] = {}
     for n in names:
-        for part in _credit_parts(n):
+        for part in _credit_parts(n) | (extra_parts or {}).get(n, set()):
             if part in owner:
                 parent[find(n)] = find(owner[part])
             else:
@@ -89,9 +147,10 @@ def resolve_all(df: pd.DataFrame, column: str) -> tuple[pd.Series, pd.Series, pd
     if multi:
         has_blank = set(art.loc[art["artist"] == "", "nk"])
         rep_of: dict[tuple[str, str], str] = {}
+        history = merge_history_parts()
         for k, grp in named[named["nk"].isin(multi)].groupby("nk"):
             counts = dict(zip(grp["artist"], grp["n"].astype(int)))
-            rep = _cluster_artists(counts)
+            rep = _cluster_artists(counts, history)
             for a, r in rep.items():
                 rep_of[(k, a)] = r
             if k in has_blank:

@@ -115,6 +115,39 @@ class MusicBrainz:
                if norm(rg.get("title")) == norm(album) and any(artist_matches(artist, n) for n in credit_names(rg.get("artist-credit")))]
         return "ok", ids
 
+    def release_group_hits(self, album, artist=None, limit=25):
+        """(상태, [{"title", "artist", "credits", "canon", "year"}]) 검색 점수 순. credits = 릴리스에 표기된 이름들, canon = MusicBrainz 의 대표 아티스트 이름들. artist 를 주면 그 아티스트로 좁히고, 없으면 제목만으로 찾는다.
+        제목이 같은지·아티스트가 맞는지는 판단하지 않는다 (부르는 쪽이 규칙으로 고른다)."""
+        query = f"releasegroup:{phrase(album)}" + (f" AND artist:{phrase(artist)}" if artist else "")
+        st, data = self.get("release-group/", {"query": query, "limit": limit})
+        if st == "notfound":
+            return "ok", []                                  # 검색어를 못 쓰는 경우: 일시적 오류가 아니라 "없음"
+        if st != "ok":
+            return st, []
+        hits = []
+        for rg in data.get("release-groups", []):
+            credits = credit_names(rg.get("artist-credit"))
+            canon = [(c.get("artist") or {}).get("name", "") for c in rg.get("artist-credit") or [] if (c.get("artist") or {}).get("name")]
+            hits.append({"title": rg.get("title", ""), "artist": credits[0] if credits else "", "credits": credits, "canon": canon,
+                         "year": (rg.get("first-release-date") or "")[:4] or None})
+        return "ok", hits
+
+    def artist_official_name(self, artist):
+        """(상태, MusicBrainz 의 대표 이름 또는 None). 이름이나 별칭이 artist 와 같은 아티스트가 딱 하나일 때만 (예: 빈지노 → Beenzino).
+        이미 같은 이름이거나, 후보가 둘 이상이거나, 없으면 None (추측하지 않는다)."""
+        st, data = self.get("artist/", {"query": f"artist:{phrase(artist)} OR alias:{phrase(artist)}", "limit": 5})
+        if st == "notfound":
+            return "ok", None
+        if st != "ok":
+            return st, None
+        want = norm(artist)
+        names = {a.get("name", "") for a in data.get("artists", []) if int(a.get("score", 0)) >= 90 and a.get("name")
+                 and (norm(a["name"]) == want or any(norm(x.get("name")) == want for x in a.get("aliases", []) or []))}
+        if len(names) != 1:
+            return "ok", None
+        name = names.pop()
+        return "ok", (None if norm(name) == want else name)
+
     def cover_url(self, artist, album, size=500):
         """(상태, Cover Art Archive 앞면 이미지 주소 또는 None)."""
         st, ids = self.release_groups(artist, album)

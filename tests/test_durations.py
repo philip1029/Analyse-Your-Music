@@ -117,6 +117,28 @@ class CacheAndLookupTest(unittest.TestCase):
             self.assertEqual(lk.get("Floyd Tribute", "Money"), 382)          # 아티스트 표기가 달라도 곡명 길이가 하나뿐이면 사용
             self.assertIsNone(d.DurationLookup(Path(tmp) / "missing.json").get("A", "B"))
 
+    def test_duration_carries_over_to_a_merged_artist_name(self):
+        """병합으로 아티스트 이름이 바뀌어도 옛 이름으로 저장된 곡 길이를 쓴다 (같은 곡명에 다른 길이가 둘 이상이라 곡명만으로는 못 고르는 경우)."""
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / d.CACHE_NAME
+            d.save_cache(p, {d.cache_key("LIA & V / K", "Song"): {"sec": 368, "src": "apple", "tried": 1},
+                             d.cache_key("Other", "Song"): {"sec": 300, "src": "apple", "tried": 1}})
+            rules_dir = Path(tmp) / "rules"
+            rules_dir.mkdir()
+            old = os.environ.get("AYM_RULES_DIR")
+            os.environ["AYM_RULES_DIR"] = str(rules_dir)
+            try:
+                lk = d.DurationLookup(p)
+                self.assertIsNone(lk.get("Lia", "Song"))                     # 병합 규칙이 없으면 곡명만으로는 고를 수 없다
+                (rules_dir / "artist_merge.txt").write_text("LIA & V / K -> Lia\n", encoding="utf-8")
+                self.assertEqual(lk.get("Lia", "Song"), 368)
+            finally:
+                if old is None:
+                    os.environ.pop("AYM_RULES_DIR", None)
+                else:
+                    os.environ["AYM_RULES_DIR"] = old
+
     def test_load_apple_durations_from_zip_json_and_missing(self):
         tracks = [{"Title": "Money", "Artist": "Pink Floyd", "Track Duration": 382000}]
         with tempfile.TemporaryDirectory() as tmp:

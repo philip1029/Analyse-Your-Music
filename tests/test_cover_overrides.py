@@ -140,5 +140,50 @@ class AuditTest(unittest.TestCase):
         self.assertEqual((r["checked"], r["found"], r["remaining"]), (3, 0, 0))
 
 
+class AlbumArtFallbackTest(unittest.TestCase):
+    """곡 화면은 곡 아티스트(Lia)로 묻지만 앨범은 다른 이름(VISUAL ARTS / Key)으로 등록돼 있을 때 앨범 대표 아티스트로 한 번 더 찾는다."""
+
+    def run_endpoint(self, found_for):
+        from app import main
+        df = pd.DataFrame({"artist": ["VISUAL ARTS / Key"] * 5 + ["Lia"], "album": ["Air OST"] * 6})
+        asked = []
+
+        def fake(artist, album, key=None, mb=None):
+            asked.append(artist)
+            return {"url": "u" if artist == found_for else None, "cached": True}
+
+        with mock.patch.object(main, "get_album_art", fake), mock.patch.object(main, "get_filtered_df", return_value=df), \
+                mock.patch.object(main.cover_overrides, "get_url", return_value=None):
+            return main.album_art("Lia", "Air OST"), asked
+
+    def test_falls_back_to_the_most_played_artist_of_the_album(self):
+        r, asked = self.run_endpoint("VISUAL ARTS / Key")
+        self.assertEqual((r["url"], asked), ("u", ["Lia", "VISUAL ARTS / Key"]))
+
+    def test_no_second_lookup_when_the_first_one_has_a_cover(self):
+        r, asked = self.run_endpoint("Lia")
+        self.assertEqual((r["url"], asked), ("u", ["Lia"]))
+
+    def test_nothing_found_anywhere_returns_the_original_miss(self):
+        r, asked = self.run_endpoint("nobody")
+        self.assertEqual((r["url"], asked), (None, ["Lia", "VISUAL ARTS / Key"]))
+
+    def test_uses_a_cover_cached_under_the_name_before_a_merge(self):
+        from app import main
+        df = pd.DataFrame({"artist": ["Beenzino"] * 3, "album": ["Up All Night"] * 3})
+        asked = []
+
+        def fake(artist, album, key=None, mb=None):
+            asked.append(artist)
+            return {"url": "old-cover" if artist == "빈지노" else None, "cached": True}
+
+        with mock.patch.object(main, "get_album_art", fake), mock.patch.object(main, "get_filtered_df", return_value=df), \
+                mock.patch.object(main.cover_overrides, "get_url", return_value=None), \
+                mock.patch("app.analysis.keys.merged_sources", return_value=["빈지노"]), \
+                mock.patch("app.lastfm.album_art.cached_state", lambda a, b: "hit" if a == "빈지노" else None):
+            r = main.album_art("Beenzino", "Up All Night")
+        self.assertEqual((r["url"], asked), ("old-cover", ["Beenzino", "빈지노"]))
+
+
 if __name__ == "__main__":
     unittest.main()

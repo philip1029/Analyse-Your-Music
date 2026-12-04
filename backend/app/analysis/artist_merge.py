@@ -86,6 +86,17 @@ def add_rule(path: Path, variant: str, canonical: str) -> str | None:
     return before
 
 
+def add_rules(path: Path, pairs: list[tuple[str, str]]) -> str | None:
+    """여러 줄을 한 번에 덧붙인다 (add_rule 과 같은 규약). 이전 파일 내용을 돌려준다."""
+    before = path.read_text(encoding="utf-8") if path.exists() else None
+    text = before if before is not None else "# 직접 합치는 아티스트: 변형 -> 통일 이름 (한 줄에 하나)\n"
+    if text and not text.endswith("\n"):
+        text += "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "".join(f"{v.strip()} -> {c.strip()}\n" for v, c in pairs), encoding="utf-8")
+    return before
+
+
 def restore_rules(path: Path, before: str | None) -> None:
     if before is None:
         path.unlink(missing_ok=True)

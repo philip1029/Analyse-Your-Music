@@ -12,6 +12,7 @@ import { FavoritesView, HeartButton } from "./Favorites";
 import { SelectionButton } from "./Selection";
 import { CAT } from "./theme";
 import { CoverEditor, MissingCovers, type CoverTarget } from "./CoverFix";
+import { AlbumRegistry } from "./AlbumRegistry";
 import { MissingArtists } from "./ArtistFix";
 import { MergeArtists } from "./ArtistMerge";
 import { MergeTitles } from "./TitleMerge";
@@ -64,6 +65,7 @@ type View =
   | { type: "covers" }
   | { type: "favorites" }
   | { type: "artists" }
+  | { type: "registry" }
   | { type: "merge"; target?: "artist" | "album" | "track"; artist?: string }
   | { type: "artist"; name: string }
   | { type: "album"; name: string; artist: string | null }
@@ -154,6 +156,7 @@ function ToolsMenu({ current, onPick }: { current: View["type"]; onPick: (v: Vie
   const tools: { icon: string; title: string; desc: string; view: View }[] = [
     { icon: "🔗", title: "병합", desc: "이름이 다르게 적힌 같은 아티스트·앨범·곡을 하나로 합쳐요", view: { type: "merge", target: "artist" } },
     { icon: "👤", title: "아티스트 누락", desc: "아티스트가 비어 있는 기록을 직접 채워요", view: { type: "artists" } },
+    { icon: "🏷", title: "앨범 이름 맞추기", desc: "MusicBrainz 에 등록된 이름과 다른 앨범을 찾아 이름을 바꿔요", view: { type: "registry" } },
     { icon: "🖼", title: "커버 누락", desc: "자동으로 못 찾은 커버를 직접 지정해요", view: { type: "covers" } },
   ];
   const active = tools.some((t) => t.view.type === current);
@@ -307,6 +310,7 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
       {view.type === "covers" && <MissingCovers />}
       {view.type === "favorites" && <FavoritesView onOpen={(f) => go({ type: "track", name: f.name, artist: f.artist, album: null })} />}
       {view.type === "artists" && <MissingArtists />}
+      {view.type === "registry" && <AlbumRegistry />}
       {view.type === "merge" && (
         <>
           <div className="aym-seg" role="group" aria-label="병합 대상" style={{ marginBottom: "1rem" }}>

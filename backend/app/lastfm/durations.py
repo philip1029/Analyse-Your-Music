@@ -31,6 +31,8 @@ from pathlib import Path
 
 import requests
 
+from app import rules
+
 LASTFM_URL = "http://ws.audioscrobbler.com/2.0/"
 CACHE_NAME = "track_durations.json"
 RETRY_UNKNOWN_DAYS = 30
@@ -246,6 +248,39 @@ class DurationLookup:
 
     def __init__(self, path):
         self.path, self._mtime, self._tracks, self._by_title = Path(path), None, {}, {}
+        self._merge_sig, self._merged_from = None, {}
+
+    def _refresh_merges(self):
+        """병합 규칙(artist_merge.txt + 자동 정리 목록)의 "변형 -> 통일 이름"을 거꾸로 읽는다: 통일 이름 -> 그 이름으로 합쳐진 옛 이름들.
+        병합한 뒤에도 옛 이름으로 저장된 곡 길이를 새 이름 곡에 이어 쓰기 위해서다 (파일이 바뀌면 다시 읽는다)."""
+        files = [rules.path("artist_merge.txt"), self.path.parent / "artist_canonical.txt"]
+        sig = []
+        for f in files:
+            try:
+                sig.append(f.stat().st_mtime_ns)
+            except OSError:
+                sig.append(None)
+        sig = tuple(sig)
+        if sig == self._merge_sig:
+            return
+        pairs = []
+        for f, m in zip(files, sig):
+            if m is None:
+                continue
+            try:
+                for line in f.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line and not line.startswith("#") and "->" in line:
+                        v, c = (norm(x) for x in line.split("->", 1))
+                        if v and c and v != c:
+                            pairs.append((v, c))
+            except OSError:
+                continue
+        merged: dict[str, set[str]] = defaultdict(set)
+        for _ in range(3):                                   # A -> B, B -> C: C 는 A 도 이어받는다
+            for v, c in pairs:
+                merged[c] |= {v} | merged.get(v, set())
+        self._merge_sig, self._merged_from = sig, {c: sorted(vs - {c}) for c, vs in merged.items()}
 
     def _refresh(self):
         try:
@@ -265,15 +300,23 @@ class DurationLookup:
     def get_many(self, pairs) -> dict:
         """[(아티스트, 곡명)] -> {(아티스트, 곡명): 초 또는 None}. 캐시 파일 확인을 한 번만 한다."""
         self._refresh()
+        self._refresh_merges()
         return {p: self._get(*p) for p in pairs}
 
     def get(self, artist, track) -> int | None:
         self._refresh()
+        self._refresh_merges()
         return self._get(artist, track)
 
     def _get(self, artist, track) -> int | None:
         entry = self._tracks.get(cache_key(artist, track))
         if entry and entry.get("sec"):
             return entry["sec"]
+        # 아티스트를 병합해서 이름이 바뀐 곡: 병합 전 이름으로 저장된 같은 곡의 길이를 이어 쓴다
+        title = norm(track)
+        for old in self._merged_from.get(norm(artist), ()):
+            old_entry = self._tracks.get(f"{old}\t{title}")
+            if old_entry and old_entry.get("sec"):
+                return old_entry["sec"]
         # 아티스트 표기가 달라 못 찾으면, 같은 곡명의 길이가 하나뿐일 때만 그 값을 쓴다
         return self._by_title.get(norm(track))

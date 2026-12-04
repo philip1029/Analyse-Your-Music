@@ -44,7 +44,8 @@ from app.analysis.taste import (
 )
 from app.analysis.diversity import compute_diversity
 from app.version_check import check_for_update, apply_update
-from app import apple_files, album_years
+from app import apple_files, album_years, album_registry
+from app.musicbrainz import MusicBrainz
 from app.refresh_progress import META_STEPS, RefreshProgress
 from app.analysis.decades import build_decades, list_albums
 from app.analysis.race import build_race
@@ -366,6 +367,189 @@ def album_years_fill(count: int = ALBUM_YEAR_FILL_LIMIT):
     finally:
         album_years.release_lock(lock)
     return stats
+
+
+_REGISTRY_BUSY = {"error": "다른 앨범 이름 조회가 진행 중이에요. 끝난 뒤에 다시 눌러 주세요."}
+ALBUM_REGISTRY_REFRESH_LIMIT = 60   # 새로고침 뒤 백그라운드로 MusicBrainz 이름을 확인할 최대 앨범 수 (처음 쌓인 것은 여러 번에 나눠 끝난다)
+
+
+def _start_registry_check(limit: int = 0, after: "subprocess.Popen | None" = None) -> bool:
+    """앨범 이름 확인 스크립트를 백그라운드로 시작한다 (limit 0 = 전부). after 가 있으면 그 프로세스가 끝난 뒤에 (MusicBrainz 호출이 겹치지 않게).
+    이미 돌고 있으면 False."""
+    if album_registry.is_running(DATA_DIR):
+        return False
+    cmd = [sys.executable, str(Path(__file__).resolve().parent.parent.parent / "scripts" / "check_album_registry.py"), "--json", "--limit", str(limit)]
+
+    def launch():
+        if after is not None:
+            after.wait()
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    if after is None:
+        launch()
+    else:
+        threading.Thread(target=launch, daemon=True).start()
+    return True
+
+
+def _renamed_albums() -> dict:
+    return album_registry.renamed_map(title_merge.load_rules(TITLE_MERGE_FILE))
+
+
+@app.get("/api/album-registry")
+def album_registry_list(state: str = "unregistered", q: str = "", offset: int = 0, limit: int = 30):
+    """앨범 이름 맞추기 목록 (재생 많은 순). state: unregistered(MusicBrainz 에 없음) / unchecked / ignored / registered / renamed_missing(이름을 바꿨는데도 못 찾음) / all.
+    running: 백그라운드 확인이 돌고 있는지."""
+    df = get_filtered_df(None, None)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    if state not in ("unregistered", "unchecked", "ignored", "registered", "renamed_missing", "all"):
+        return {"error": "state 는 unregistered, unchecked, ignored, registered, renamed_missing, all 중 하나여야 합니다."}
+    cache = album_registry.load_cache(DATA_DIR / album_registry.CACHE_NAME)
+    out = album_registry.list_items(_album_pairs_for(df), cache, state, q, min(max(limit, 1), 100), max(offset, 0), _renamed_albums())
+    return {**out, "running": album_registry.is_running(DATA_DIR)}
+
+
+@app.post("/api/album-registry/scan")
+def album_registry_scan():
+    """아직 확인하지 않은 앨범을 전부 MusicBrainz 에서 확인하는 일을 백그라운드로 시작한다 (재생 많은 순, 앨범 하나에 1~3초).
+    화면을 닫아도 계속되고, 같은 일을 터미널에서 scripts/check_album_registry.py 로 돌릴 수도 있다."""
+    if _start_registry_check(0):
+        return {"started": True}
+    return {"started": False, "error": "이미 확인이 진행 중이에요."}
+
+
+class AlbumRegistryBody(BaseModel):
+    artist: str
+    album: str
+    ignored: bool | None = None       # 주면 '그대로 두기' 표시를 바꾼다. 없으면 다시 확인한다.
+
+
+@app.post("/api/album-registry/item")
+def album_registry_item(body: AlbumRegistryBody):
+    """한 앨범을 다시 확인하거나(ignored 없음), '그대로 두기' 표시를 켜고 끈다(ignored 있음)."""
+    if not album_registry.try_lock(DATA_DIR):
+        return _REGISTRY_BUSY
+    try:
+        path = DATA_DIR / album_registry.CACHE_NAME
+        cache = album_registry.load_cache(path)
+        if body.ignored is not None:
+            if not album_registry.set_ignored(cache, body.artist, body.album, body.ignored):
+                return {"error": "아직 확인하지 않은 앨범이에요."}
+        elif album_registry.check_one(cache, MusicBrainz(), body.artist, body.album) != "ok":
+            return {"error": "MusicBrainz 에 연결하지 못했어요. 잠시 뒤에 다시 시도해 주세요."}
+        album_registry.save_cache(path, cache)
+        entry = cache.get(album_years.cache_key(body.artist, body.album))
+    finally:
+        album_registry.unlock(DATA_DIR)
+    return {"state": album_registry.state_of(entry, _renamed_albums().get(album_years.cache_key(body.artist, body.album))), "candidates": (entry or {}).get("candidates", []), "mb_artist": (entry or {}).get("mb_artist")}
+
+
+@app.get("/api/album-registry/bulk-plan")
+def album_registry_bulk_plan():
+    """MusicBrainz 기준으로 한꺼번에 바꿀 아티스트·앨범 목록 (미리보기: 바꾸지 않는다)."""
+    df = get_filtered_df(None, None)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    cache = album_registry.load_cache(DATA_DIR / album_registry.CACHE_NAME)
+    locked = set(artist_merge.load_rules(ARTIST_MERGE_FILE))
+    locked |= set(artist_merge.load_rules(ARTIST_MERGE_FILE).values())
+    canonical = DATA_DIR / "artist_canonical.txt"                      # 자동 정리가 만든 변형 -> 통일 이름 목록도 이미 정해진 매핑이다
+    if canonical.exists():
+        for line in canonical.read_text(encoding="utf-8").splitlines():
+            if " -> " in line and not line.startswith("#"):
+                locked.update(x.strip() for x in line.split(" -> ", 1))
+    return album_registry.bulk_plan(cache, df["artist"].value_counts().to_dict(), locked)
+
+
+class BulkArtist(BaseModel):
+    artist: str
+    to: str
+
+
+class BulkAlbum(BaseModel):
+    artist: str
+    album: str
+    to: str
+
+
+class BulkBody(BaseModel):
+    artists: list[BulkArtist] = []
+    albums: list[BulkAlbum] = []
+
+
+def _run_json_script(script: str, extra: list[str]) -> dict | None:
+    cmd = [sys.executable, str(Path(__file__).resolve().parent.parent.parent / "scripts" / script), "--apply", "--json", *extra]
+    run = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    lines = [ln for ln in run.stdout.splitlines() if ln.startswith("{")]
+    return json.loads(lines[-1]) if run.returncode == 0 and lines else None
+
+
+@app.post("/api/album-registry/bulk")
+def album_registry_bulk(body: BulkBody):
+    """고른 아티스트 이름·앨범 이름을 한꺼번에 바꾼다. 아티스트를 먼저 바꾸고(그 뒤 앨범 규칙은 새 아티스트 이름으로 남긴다),
+    각각 규칙 파일에 남긴 뒤 정리 스크립트를 한 번씩만 돌려서 백업도 한 번씩만 만든다. 하나씩 검사해서 안 되는 것은 건너뛰고 이유를 알려 준다."""
+    df = get_filtered_df(None, None)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    skipped, out = [], {"artists": 0, "albums": 0, "artist_rows": 0, "album_rows": 0, "backups": []}
+
+    # 1) 아티스트
+    variants = {b.artist.strip() for b in body.artists}
+    todo, new_names = [], []
+    for b in body.artists:
+        check = artist_merge.preview(df, b.artist, b.to, ARTIST_MERGE_FILE, allow_new=True)
+        if check["error"]:
+            skipped.append({"what": f"아티스트 {b.artist}", "reason": check["error"]})
+        elif b.to.strip() in variants:
+            skipped.append({"what": f"아티스트 {b.artist}", "reason": f"‘{b.to}’ 도 이번에 바뀌는 이름이라 순서가 꼬여요. 하나씩 바꿔 주세요."})
+        else:
+            todo.append(b)
+            if check["rename"]:
+                new_names.append(b.to.strip())
+    renamed = {b.artist.strip(): b.to.strip() for b in todo}
+    if todo:
+        before = artist_merge.add_rules(ARTIST_MERGE_FILE, [(b.artist, b.to) for b in todo])
+        extra = [x for n in dict.fromkeys(new_names) for x in ("--allow-new", n)]
+        try:
+            res = _run_json_script("normalize_artists.py", extra)
+        except Exception as e:  # noqa: BLE001
+            res = None
+            skipped.append({"what": "아티스트 적용", "reason": str(e)})
+        if res is None:
+            artist_merge.restore_rules(ARTIST_MERGE_FILE, before)
+            renamed = {}
+            skipped.append({"what": "아티스트 적용", "reason": "정리 스크립트가 실패해서 아티스트 규칙을 되돌렸어요."})
+        else:
+            out.update(artists=len(todo), artist_rows=res.get("changed_rows", 0))
+            if res.get("backup"):
+                out["backups"].append(res["backup"])
+            df = get_filtered_df(None, None)           # 아티스트가 바뀐 뒤의 기록으로 앨범을 검사한다
+
+    # 2) 앨범: 아티스트가 바뀌었으면 새 이름으로 규칙을 남긴다
+    todo_albums = []
+    for b in body.albums:
+        artist = renamed.get(b.artist.strip(), b.artist.strip())
+        check = title_merge.preview(df, "album", artist, b.album, b.to, TITLE_MERGE_FILE, True)
+        if check["error"]:
+            skipped.append({"what": f"앨범 {b.album}", "reason": check["error"]})
+        else:
+            todo_albums.append((artist, b.album, b.to))
+    if todo_albums:
+        before = title_merge.add_rules(TITLE_MERGE_FILE, [("album", a, v, c) for a, v, c in todo_albums])
+        try:
+            res = _run_json_script("normalize_titles.py", [])
+        except Exception as e:  # noqa: BLE001
+            res = None
+            skipped.append({"what": "앨범 적용", "reason": str(e)})
+        if res is None:
+            title_merge.restore_rules(TITLE_MERGE_FILE, before)
+            skipped.append({"what": "앨범 적용", "reason": "정리 스크립트가 실패해서 앨범 규칙을 되돌렸어요."})
+        else:
+            out.update(albums=len(todo_albums), album_rows=res.get("albums", 0))
+            if res.get("backup"):
+                out["backups"].append(res["backup"])
+    return {**out, "skipped": skipped}
 
 
 @app.get("/api/listening/hourly")
@@ -922,13 +1106,15 @@ def _fill_metadata(script_path: Path) -> dict:
     years_result = None
     years_script = script_path.with_name("fill_album_years.py")
     try:
-        subprocess.Popen(
+        years_proc = subprocess.Popen(
             [sys.executable, str(years_script), "--json", "--limit", str(ALBUM_YEAR_REFRESH_LIMIT)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
         years_result = {"started": True}
+        # 같은 MusicBrainz 를 쓰는 앨범 이름 확인은 연도 조회가 끝난 뒤에 이어서 한다 (두 프로세스가 동시에 부르면 초당 1회를 넘는다)
+        years_result["registry"] = _start_registry_check(ALBUM_REGISTRY_REFRESH_LIMIT, after=years_proc)
     except Exception as e:  # noqa: BLE001
         years_result = {"error": str(e)}
 
@@ -1096,6 +1282,7 @@ class TitleMergeBody(BaseModel):
     artist: str
     variant: str
     canonical: str
+    allow_new: bool = False        # 통일 표기가 이 아티스트의 기록에 아직 없어도 된다 (앨범 이름 맞추기: MusicBrainz 에 등록된 이름으로 바꿀 때)
 
 
 @app.post("/api/title-merge")
@@ -1104,7 +1291,7 @@ def title_merge_apply(body: TitleMergeBody):
     df = get_filtered_df(None, None)
     if df is None:
         return {"error": "data 폴더에 csv 파일이 없습니다."}
-    check = title_merge.preview(df, body.kind, body.artist, body.variant, body.canonical, TITLE_MERGE_FILE)
+    check = title_merge.preview(df, body.kind, body.artist, body.variant, body.canonical, TITLE_MERGE_FILE, body.allow_new)
     if check["error"]:
         return {"error": check["error"]}
     script = Path(__file__).resolve().parent.parent.parent / "scripts" / "normalize_titles.py"
@@ -1340,7 +1527,31 @@ def album_art(artist: str = "", album: str = ""):
     manual = cover_overrides.get_url("album", artist, album)
     if manual:
         return {"url": manual, "cached": True, "source": "manual"}
-    return get_album_art(artist, album, os.environ.get("LASTFM_API_KEY") or None)     # 키가 없거나 Pro 가 아니면 Cover Art Archive
+    key = os.environ.get("LASTFM_API_KEY") or None                                     # 키가 없거나 Pro 가 아니면 Cover Art Archive
+    result = get_album_art(artist, album, key)
+    if result.get("url") or not artist or not album:
+        return result
+    # 곡 화면은 곡을 부른 아티스트(예: Lia)로 묻지만 앨범은 다른 이름(VISUAL ARTS / Key)으로 등록돼 있을 수 있다 → 그 앨범을 가장 많이 들은 아티스트로 한 번 더
+    df = get_filtered_df(None, None)
+    if df is not None and "album" in df and "artist" in df:
+        main = df.loc[df["album"] == album, "artist"].value_counts()
+        main = [a for a in main.index if a and a != artist]
+        if main:
+            manual = cover_overrides.get_url("album", main[0], album)
+            if manual:
+                return {"url": manual, "cached": True, "source": "manual"}
+            alt = get_album_art(main[0], album, key)
+            if alt.get("url"):
+                return alt
+    # 아티스트를 병합해서 이름이 바뀐 앨범: 병합 전 이름으로 이미 찾아 둔 커버가 있으면 그것을 쓴다 (캐시만 본다, 네트워크 없음)
+    from app.analysis.keys import merged_sources
+    from app.lastfm.album_art import cached_state
+    for old in merged_sources(artist):
+        if cached_state(old, album) == "hit":
+            alt = get_album_art(old, album, key)
+            if alt.get("url"):
+                return alt
+    return result
 
 
 class CoverOverrideBody(BaseModel):

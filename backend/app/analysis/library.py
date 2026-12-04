@@ -2,7 +2,7 @@ import pandas as pd
 from app import timeutil
 
 from app.analysis.duration_store import durations  # noqa: F401  (다른 모듈이 library 에서 가져다 쓴다)
-from app.analysis.keys import name_key, resolve_all
+from app.analysis.keys import merged_targets, name_key, resolve_all
 from app.analysis.listening_time import attach_durations
 
 
@@ -143,6 +143,10 @@ def select_rows(df: pd.DataFrame, column: str, artist: str | None, name: str) ->
     keys, reps, _ = resolve_all(sub, column)
     if artist:
         mine = sub["artist"] == artist
+        for target in ([] if mine.any() else merged_targets(artist)):      # 병합 전 이름으로 저장된 항목(즐겨찾기 등)은 병합된 이름으로 찾는다
+            mine = sub["artist"] == target
+            if mine.any():
+                break
         if not mine.any():
             return sub.iloc[0:0]
         return sub[keys == keys[mine].iloc[0]]

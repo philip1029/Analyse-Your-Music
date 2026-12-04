@@ -37,7 +37,8 @@ def load_rules(path: Path) -> list[dict]:
     return [{"kind": f, "artist": a, "variant": v, "canonical": c} for (f, a, v), c in load_manual_title_merges(path).items()]
 
 
-def preview(df: pd.DataFrame, kind: str, artist: str, variant: str, canonical: str, rules_path: Path) -> dict:
+def preview(df: pd.DataFrame, kind: str, artist: str, variant: str, canonical: str, rules_path: Path, allow_new: bool = False) -> dict:
+    """allow_new: 통일 표기가 이 아티스트의 기록에 아직 없어도 된다 (이름만 바꾸는 경우: MusicBrainz 에 등록된 이름으로 맞출 때)."""
     variant, canonical = variant.strip(), canonical.strip()
     if kind not in KINDS:
         return {"error": "종류는 track 또는 album 이어야 해요."}
@@ -49,7 +50,7 @@ def preview(df: pd.DataFrame, kind: str, artist: str, variant: str, canonical: s
         out["error"] = f"합칠 {KINDS[kind]} 두 개를 모두 고르세요."
     elif variant == canonical:
         out["error"] = f"서로 다른 {KINDS[kind]}을(를) 고르세요."
-    elif v["total"] == 0 or c["total"] == 0:
+    elif v["total"] == 0 or (c["total"] == 0 and not allow_new):
         out["error"] = f"이 아티스트의 기록에 없는 {KINDS[kind]}이에요: {variant if v['total'] == 0 else canonical}"
     else:
         rules = {(r["kind"], r["artist"], r["variant"]): r["canonical"] for r in load_rules(rules_path)}
@@ -78,6 +79,17 @@ def add_rule(path: Path, kind: str, artist: str, variant: str, canonical: str) -
         text += "\n"
     path.parent.mkdir(parents=True, exist_ok=True)               # data/rules/ 가 아직 없을 수 있다
     path.write_text(text + _line(kind, artist.strip(), variant.strip(), canonical.strip()) + "\n", encoding="utf-8")
+    return before
+
+
+def add_rules(path: Path, items: list[tuple[str, str, str, str]]) -> str | None:
+    """여러 규칙(종류, 아티스트, 변형, 통일 표기)을 한 번에 덧붙인다 (add_rule 과 같은 규약). 이전 파일 내용을 돌려준다."""
+    before = path.read_text(encoding="utf-8") if path.exists() else None
+    text = before if before is not None else "# 직접 합치는 곡/앨범 제목: 곡|앨범 :: 아티스트 :: 변형 -> 통일 표기 (한 줄에 하나)\n"
+    if text and not text.endswith("\n"):
+        text += "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text + "".join(_line(k, a.strip(), v.strip(), c.strip()) + "\n" for k, a, v, c in items), encoding="utf-8")
     return before
 
 

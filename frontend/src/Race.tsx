@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { BASE_URL } from "./config";
 import { LINE } from "./RankRow";
-import { cover } from "./Share";
+import { cover, drawBrand, logoReady } from "./Share";
 import { tagEmoji } from "./tagEmoji";
 import { MUTED } from "./theme";
 import { dominantColor } from "./coverColor";
@@ -279,11 +279,9 @@ function drawFrame(ctx: CanvasRenderingContext2D, v: View, t: number, dt: number
   ctx.fillRect(px, py, pw, 8);
   ctx.fillStyle = th.fg;
   ctx.fillRect(px, py, (pw * Math.min(t, last)) / Math.max(last, 1), 8);
-  ctx.textAlign = "right";
-  ctx.fillStyle = th.sub;
-  ctx.font = `600 34px ${FONT}`;
-  ctx.fillText("Analyse Your Music", W - 96, H - 56);
+  drawBrand(ctx, th.fg, W - 96, 66, 0.9);        // 아이콘 + 이름은 카드·리플레이와 같은 모양으로 위 오른쪽에 둔다
   ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 }
 
 const VIDEO_FPS = 30;
@@ -403,6 +401,7 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
       return null;
     };
     (async () => {
+      await logoReady;                 // 위 오른쪽 아이콘은 그리는 도중에 기다릴 수 없어서 미리 받아 둔다
       let done = 0;
       const items = [...race.entities];
       for (let i = 0; i < items.length && !cancelled; i += 4) {

@@ -323,13 +323,10 @@ a { color: inherit; }
 .aym-story-rows li .m { width: 10cqw; flex-shrink: 0; color: rgba(255, 255, 255, 0.72); font-weight: 700; }
 .aym-story-rows li .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aym-story-rows li .c { font-weight: 800; }
-.aym-story-coins { display: flex; justify-content: center; gap: 2cqw; margin-bottom: 6cqw; }
-.aym-story-coin { width: 31cqw; height: 31cqw; border-radius: 50%; display: grid; place-items: center; text-align: center; font-weight: 900; line-height: 1.1;
-  background: radial-gradient(circle at 35% 30%, #ffe9a6 0%, #f3b83c 45%, #c47f10 100%); color: #5a3500; box-shadow: inset 0 0 0 1.4cqw rgba(255, 255, 255, 0.35), 0 2cqw 5cqw rgba(0, 0, 0, 0.35); }
-.aym-story-coin b { display: block; font-size: 5.6cqw; }
-.aym-story-coin small { display: block; font-size: 3cqw; font-weight: 800; opacity: 0.75; }
-.aym-story-coin.red { background: radial-gradient(circle at 35% 30%, #ff9a8f 0%, #e5352b 50%, #8c1510 100%); color: #fff; }
-.aym-story-coin.red small { opacity: 0.85; }
+.aym-story-sound { position: absolute; top: 6cqw; right: 14.5cqw; z-index: 5; width: 8cqw; height: 8cqw; min-width: 30px; min-height: 30px; padding: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.35); font-size: 4cqw; line-height: 1; }
+.aym-story-sound[aria-pressed="false"] { opacity: 0.6; text-decoration: line-through; }
+.aym-story-nowplaying { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 12cqw 7cqw 3.6cqw; font-size: 2.9cqw; font-weight: 600; color: rgba(255, 255, 255, 0.92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.28) 45%, rgba(0, 0, 0, 0) 100%); }
 .aym-story-bars { position: absolute; top: 3cqw; left: 3cqw; right: 3cqw; display: flex; gap: 1cqw; z-index: 4; }
 .aym-story-bars i { flex: 1; height: 0.8cqw; min-height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
 .aym-story-bars b { display: block; height: 100%; width: 0; background: #fff; }

@@ -30,7 +30,7 @@ const THEMES: Theme[] = [
 
 // 로고(앱 아이콘): 그리는 도중에는 기다릴 수 없어서 미리 받아 둔다
 let logoImg: HTMLImageElement | null = null;
-const logoReady: Promise<void> = new Promise((resolve) => {
+export const logoReady: Promise<void> = new Promise((resolve) => {
   const i = new Image();
   i.onload = () => {
     logoImg = i;
@@ -205,24 +205,48 @@ function frame(ctx: Ctx, t: Theme) {
   ctx.textAlign = "left";
 }
 
-// 아래 왼쪽: 앱 아이콘 + 이름
-function footer(ctx: Ctx, t: Theme) {
-  const size = 64;
-  const y = H - PAD - 24;
+// 위 오른쪽: 앱 아이콘 + 이름 (리플레이 슬라이드의 머리글과 같은 모양). 리플레이의 6cqw·2.9cqw 를 1080 폭으로 옮긴 값이다.
+const BRAND_ICON = 65;
+const BRAND_GAP = 17;
+const BRAND_FONT = 31;
+export function brandWidth(ctx: Ctx): number {
+  ctx.save();
+  setFont(ctx, BRAND_FONT, 700);
+  const w = BRAND_ICON + BRAND_GAP + ctx.measureText("Analyse Your Music").width;
+  ctx.restore();
+  return w;
+}
+export function drawBrand(ctx: Ctx, color: string, rightX: number, centerY: number, scale = 1) {
+  const icon = BRAND_ICON * scale;
+  const w = brandWidth(ctx) * scale;
+  const x = rightX - w;
   if (logoImg) {
     ctx.save();
     ctx.beginPath();
-    ctx.arc(PAD + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.arc(x + icon / 2, centerY, icon / 2, 0, Math.PI * 2);
     ctx.clip();
-    ctx.drawImage(logoImg, PAD, y, size, size);
+    ctx.drawImage(logoImg, x, centerY - icon / 2, icon, icon);
     ctx.restore();
   }
-  ctx.fillStyle = t.fg;
-  ctx.globalAlpha = 0.9;
-  setFont(ctx, 34, 700);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.92;
   ctx.textAlign = "left";
-  ctx.fillText("Analyse Your Music", PAD + size + 20, y + size / 2 + 12);
-  ctx.globalAlpha = 1;
+  ctx.textBaseline = "middle";
+  setFont(ctx, BRAND_FONT * scale, 700);
+  ctx.fillText("Analyse Your Music", x + icon + BRAND_GAP * scale, centerY + 1);
+  ctx.restore();
+}
+
+// 카드 맨 위 한 줄: 왼쪽에 "이름, 기간", 오른쪽에 앱 아이콘 + 이름. 둘이 겹치지 않게 왼쪽 글자를 줄여 맞춘다.
+function head(ctx: Ctx, t: Theme, r: Report, color: string, weight = 500) {
+  const maxW = W - PAD * 2 - brandWidth(ctx) - 36;
+  ctx.fillStyle = color;
+  fitFont(ctx, headerLine(r), maxW, 36, weight, 22);
+  ctx.textAlign = "left";
+  ctx.fillText(headerLine(r), PAD, PAD + 40);
+  drawBrand(ctx, t.fg, W - PAD, PAD + 28);
+  ctx.textBaseline = "alphabetic";
 }
 
 const headerLine = (r: Report) => `${r.username ? r.username + ", " : ""}${r.range_text}`;
@@ -240,9 +264,7 @@ function drawSummary(ctx: Ctx, r: Report, t: Theme, images: Img[]) {
   const albums = r.tops.album.plays;
   const [big, ...small] = images;
 
-  ctx.fillStyle = t.fg;
-  setFont(ctx, 36, 500);
-  ctx.fillText(headerLine(r), PAD, PAD + 40);
+  head(ctx, t, r, t.fg);
 
   setFont(ctx, 150, 800);
   ctx.fillText(r.scrobbles.toLocaleString(), PAD, 420);
@@ -300,7 +322,6 @@ function drawSummary(ctx: Ctx, r: Report, t: Theme, images: Img[]) {
     }
     y = Math.max(ny, y + 52) + 44;
   });
-  footer(ctx, t);
 }
 
 // ---------------------------------------------------------------- 카드: Top 순위
@@ -319,9 +340,7 @@ function drawTop(ctx: Ctx, r: Report, t: Theme, cat: Cat, metric: Metric, imgs: 
   frame(ctx, t);
   const items = r.tops[cat][metric === "time" ? "time" : "plays"].slice(0, 10);
 
-  ctx.fillStyle = t.sub;
-  setFont(ctx, 36, 500);
-  ctx.fillText(headerLine(r), PAD, PAD + 40);
+  head(ctx, t, r, t.sub);
   ctx.fillStyle = t.fg;
   const title = `가장 많이 들은 ${CAT_KO[cat]}`;
   fitFont(ctx, title, W - PAD * 2, 92, 800, 56);
@@ -352,7 +371,6 @@ function drawTop(ctx: Ctx, r: Report, t: Theme, cat: Cat, metric: Metric, imgs: 
     setFont(ctx, 30, 500);
     ctx.fillText(clip(ctx, bits, w), x, y + 84);
   });
-  footer(ctx, t);
 }
 
 // ---------------------------------------------------------------- 카드: 청취 시계
@@ -369,9 +387,7 @@ function drawClock(ctx: Ctx, r: Report, t: Theme, metric: Metric) {
   const busiest = data.indexOf(Math.max(...data));
   const fmt = (v: number) => (metric === "time" ? fmtHM(v * 60) : `${v.toLocaleString()}회`);
 
-  ctx.fillStyle = t.sub;
-  setFont(ctx, 36, 500);
-  ctx.fillText(headerLine(r), PAD, PAD + 40);
+  head(ctx, t, r, t.sub);
   ctx.fillStyle = t.fg;
   setFont(ctx, 110, 800);
   ctx.fillText("청취 시계", PAD, 330);
@@ -435,7 +451,6 @@ function drawClock(ctx: Ctx, r: Report, t: Theme, metric: Metric) {
   setFont(ctx, 38, 500);
   ctx.fillStyle = t.sub;
   ctx.fillText(`${fmtHM(r.busiest_day.seconds)} · ${r.busiest_day.plays}회`, PAD + 520, 1640);
-  footer(ctx, t);
 }
 
 // ---------------------------------------------------------------- 카드: 앨범 / 아티스트 / 곡 (대상 하나)
@@ -634,7 +649,6 @@ function drawSubject(ctx: Ctx, c: SubjectCard, t: Theme, username: string | null
     ctx.fillText(months[months.length - 1], W - PAD, base + 38);
     ctx.textAlign = "left";
   }
-  footer(ctx, t);
 }
 
 // ---------------------------------------------------------------- 대화상자 / 공유 버튼

@@ -10,6 +10,7 @@ import { Num, StaticMotion, stagger } from "./motion";
 import { crossedMilestones } from "./milestoneRules";
 import { ShareButton, cover, coverUrl, imageSrc } from "./Share";
 import { makeZip } from "./zip";
+import { musicKey, previewUrl, readMusicOn, saveMusicOn, useReplayMusic, type Music } from "./replayMusic";
 
 // 연말 리플레이 스토리: 한 해의 기록을 전체 화면 슬라이드로 넘겨 본다 (인스타그램 스토리·Apple Music 리플레이식: 한 색 배경 · 큰 문장 · 아래에 번지는 아트워크).
 // 마지막 장에서 모든 슬라이드를 1080x1920 PNG 로 한 번에 저장(ZIP)할 수 있다.
@@ -40,9 +41,10 @@ type Data = {
   hours: number[] | null;
   tags: { tag: string; score: number }[];
   newCounts: { artist: number; album: number; track: number } | null;   // 그 해에 "처음" 들은 수 (전체 기간 기준)
+  newArtistsByMonth: number[] | null;      // 그 해 1~12월에 처음 만난 아티스트 수
   isFirstYear: boolean;
 };
-type Slide = { key: string; tint: string; node: ReactNode; art?: ReactNode; plainArt?: boolean };
+type Slide = { key: string; tint: string; node: ReactNode; art?: ReactNode; plainArt?: boolean; music?: Music };       // music = 이 슬라이드에서 깔 배경 곡
 
 const pct = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 1000) / 10 : 0);
 const hourKo = (h: number) => (h === 0 ? "자정" : h === 12 ? "정오" : `${h < 12 ? "오전" : "오후"} ${h % 12}시`);
@@ -115,10 +117,15 @@ async function loadYear(year: number): Promise<Data> {
   ]);
 
   let newCounts: Data["newCounts"] = null;
+  let newArtistsByMonth: number[] | null = null;
   let isFirstYear = false;
   if (disc) {
     const sum = (k: Cat3) => disc[k].months.reduce((a, m, i) => a + (m.startsWith(String(year)) ? disc[k].counts[i] : 0), 0);
     newCounts = { artist: sum("artist"), album: sum("album"), track: sum("track") };
+    newArtistsByMonth = Array.from({ length: 12 }, (_, m) => {
+      const i = disc.artist.months.indexOf(`${year}-${String(m + 1).padStart(2, "0")}`);
+      return i >= 0 ? disc.artist.counts[i] : 0;
+    });
     isFirstYear = disc.track.months.length > 0 && disc.track.months[0].startsWith(String(year));
   }
 
@@ -145,7 +152,7 @@ async function loadYear(year: number): Promise<Data> {
     leaders: leaders?.leaders ?? [],
     allTime: at ? { name: at.name, plays: at.count, yearPlays: atYear?.scrobbles ?? null, yearRank: atYear?.rank?.plays ?? null } : null,
     achievements,
-    months, hours: hoursApi?.counts ?? null, tags: tags?.tags ?? [], newCounts, isFirstYear,
+    months, hours: hoursApi?.counts ?? null, tags: tags?.tags ?? [], newCounts, newArtistsByMonth, isFirstYear,
   };
 }
 
@@ -267,6 +274,58 @@ function Bars({ values, hi, labels }: { values: number[]; hi: number; labels: [s
         {labels[2] && <span>{labels[2]}</span>}
         <span>{labels[1]}</span>
       </div>
+    </div>
+  );
+}
+
+// 아래쪽을 채우는 그림 1: 월별 새로 만난 아티스트 (가장 많은 달은 흰색으로 숫자와 함께)
+function NewByMonth({ values }: { values: number[] }) {
+  const max = Math.max(...values, 1);
+  const hi = values.indexOf(Math.max(...values));
+  return (
+    <div style={{ width: "86cqw", marginBottom: "12cqw" }}>
+      <div style={{ fontSize: "3.4cqw", fontWeight: 700, color: "rgba(255,255,255,0.8)", marginBottom: "3cqw" }}>월별로 처음 만난 아티스트</div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: "1.6cqw", height: "56cqw" }}>
+        {values.map((v, i) => (
+          <div key={i} style={{ flex: 1, height: "100%", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "center" }}>
+            {i === hi && v > 0 && <span style={{ fontSize: "3.4cqw", fontWeight: 900, marginBottom: "1cqw" }}>{v}</span>}
+            <i className="aym-spark" style={{ width: "100%", height: `${Math.max(2, (v / max) * 88)}%`, borderRadius: "1.6cqw 1.6cqw 0.6cqw 0.6cqw", background: i === hi ? "#fff" : "rgba(255,255,255,0.34)", animationDelay: `${300 + i * 55}ms` }} />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: "1.6cqw", marginTop: "2cqw" }}>
+        {values.map((_, i) => (
+          <span key={i} style={{ flex: 1, textAlign: "center", fontSize: "2.8cqw", fontWeight: 600, color: "rgba(255,255,255,0.75)" }}>{i + 1}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 아래쪽을 채우는 그림 2: 가장 많이 들은 날의 날짜를 큰 숫자 하나로 (카드·색 없이 글자만)
+function CalendarArt({ date, plays, seconds }: { date: string; plays: number; seconds: number }) {
+  const [y, m, d] = date.split("-").map(Number);
+  const wd = ["일", "월", "화", "수", "목", "금", "토"][new Date(y, m - 1, d).getDay()];
+  return (
+    <div className="aym-tab" style={{ animationDelay: "300ms", width: "100%", padding: "0 7cqw 14cqw", boxSizing: "border-box" }}>
+      <div style={{ fontSize: "3.8cqw", fontWeight: 600, color: "rgba(255,255,255,0.75)" }}>{y}년 {m}월 · {wd}요일</div>
+      <div style={{ fontSize: "62cqw", fontWeight: 900, lineHeight: 0.95, letterSpacing: "-0.04em", margin: "1cqw 0 4cqw -1cqw" }}>{d}</div>
+      <div style={{ height: "0.4cqw", background: "rgba(255,255,255,0.45)", marginBottom: "3.4cqw" }} />
+      <div style={{ fontSize: "4cqw", fontWeight: 700 }}>{nf(plays)}번 · {nf(mins(seconds))}분</div>
+    </div>
+  );
+}
+
+// 이정표: 올해 넘은 최종 기록을 날짜 슬라이드처럼 큰 숫자로 (카드·색 없이 글자와 얇은 줄만)
+function MilestoneList({ items }: { items: Achievement[] }) {
+  return (
+    <div style={{ width: "100%", padding: "0 7cqw 12cqw", boxSizing: "border-box" }}>
+      {items.map((a, i) => (
+        <div key={a.label} className="aym-tab" style={{ animationDelay: `${250 + i * 130}ms`, borderTop: "0.4cqw solid rgba(255,255,255,0.35)", padding: "2.6cqw 0 3cqw", display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "3cqw" }}>
+          <span style={{ fontSize: "13cqw", fontWeight: 900, letterSpacing: "-0.03em", lineHeight: 1.05 }}>{nf(a.highest)}<span style={{ fontSize: "5.4cqw", fontWeight: 800, marginLeft: "1cqw", letterSpacing: 0 }}>{a.unit}</span></span>
+          <span style={{ fontSize: "3.6cqw", fontWeight: 600, color: "rgba(255,255,255,0.75)", textAlign: "right", whiteSpace: "nowrap" }}>{a.label}{a.count > 1 ? ` · 이정표 ${a.count}개` : ""}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -556,6 +615,8 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
           </Rise>
         </>
       ),
+      art: <CalendarArt date={b.date} plays={b.plays} seconds={b.seconds} />,
+      plainArt: true,
     });
   }
 
@@ -574,12 +635,14 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
           </Rise>
         </>
       ),
+      art: d.newArtistsByMonth ? <NewByMonth values={d.newArtistsByMonth} /> : undefined,
+      plainArt: true,
     });
   }
 
   // 11. 올해의 장르
   if (d.tags.length > 0) {
-    const tags = d.tags.slice(0, 5);
+    const tags = d.tags.slice(0, 8);
     const max = tags[0].score || 1;
     out.push({
       key: "tags",
@@ -590,9 +653,9 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
           <Rise i={1}><div className="aym-story-text">올 한 해를 채워준 장르</div></Rise>
           <Rise i={2}><div className="aym-story-name" style={{ fontSize: "7cqw" }}>{tags.slice(0, 3).map((t) => t.tag).join(" · ")}</div></Rise>
           <Rise i={3}>
-            <div style={{ marginTop: "5cqw" }}>
+            <div style={{ marginTop: "7cqw" }}>
               {tags.map((t, i) => (
-                <div key={t.tag} style={{ display: "flex", alignItems: "center", gap: "3cqw", margin: "2.2cqw 0", fontSize: "3.8cqw", fontWeight: 600 }}>
+                <div key={t.tag} style={{ display: "flex", alignItems: "center", gap: "3cqw", margin: "3.6cqw 0", fontSize: "4.2cqw", fontWeight: 600 }}>
                   <b className="num" style={{ width: "4cqw", color: "rgba(255,255,255,0.7)" }}>{i + 1}</b>
                   <span style={{ width: "28cqw", flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.tag}</span>
                   <div style={{ flex: 1, height: "2.6cqw", borderRadius: "1.3cqw", background: "rgba(255,255,255,0.22)" }}>
@@ -612,7 +675,6 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
   if (achieved > 0) {
     const order = ["청취 시간", "곡", "아티스트", "스크로블", "앨범"];
     const sorted = [...d.achievements].sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
-    const coins = sorted.slice(0, 2);
     out.push({
       key: "achievements",
       tint: "#2f6fe0",
@@ -624,29 +686,9 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
               올해 🏆 <b><Num value={achieved} />개</b>의 이정표를 넘었어요.
             </div>
           </Rise>
-          <Rise i={2}>
-            <div className="aym-story-facts" style={{ fontSize: "4cqw", marginTop: "5cqw", lineHeight: 1.7 }}>
-              {sorted.map((a) => (
-                <div key={a.label}>
-                  {a.label} <b>{nf(a.highest)}{a.unit}</b> 돌파{a.count > 1 ? <span style={{ opacity: 0.8 }}> (이정표 {a.count}개)</span> : null}
-                </div>
-              ))}
-            </div>
-          </Rise>
         </>
       ),
-      art: (
-        <div className="aym-story-coins">
-          {coins.map((c, i) => (
-            <div key={c.label} className={`aym-story-coin${i === 0 ? " red" : ""}`}>
-              <div>
-                <b>{nf(c.highest)}</b>
-                <small>{c.unit}</small>
-              </div>
-            </div>
-          ))}
-        </div>
-      ),
+      art: <MilestoneList items={sorted.slice(0, 5)} />,
       plainArt: true,
     });
   }
@@ -691,7 +733,39 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
     ),
   });
 
+  assignMusic(out, d);
   return out;
+}
+
+// 슬라이드마다 깔 곡을 정한다 (규칙): 1위 노래·앨범·아티스트 슬라이드는 그 항목의 곡, 나머지는 올해 많이 들은 노래를 차례로 돌려 쓴다.
+// 바로 앞 슬라이드와 같은 곡이 되면 건너뛰어 곡이 바뀌는 느낌을 지킨다.
+function assignMusic(slides: Slide[], d: Data) {
+  const tracks = d.lists.track.filter((t) => t.artist);
+  const asMusic = (t?: Top | null): Music | undefined => (t && t.artist ? { artist: t.artist, track: t.name, album: t.album } : undefined);
+  const byArtist = (name?: string | null) => asMusic(name ? tracks.find((t) => t.artist === name) : undefined);
+  let rot = 0;
+  let prev = "";
+  for (const s of slides) {
+    let m: Music | undefined;
+    if (s.key.startsWith("track")) m = asMusic(d.top.track[0]);
+    else if (s.key.startsWith("album")) {
+      const al = d.top.album[0];
+      const tt = d.details.album?.topTrack;
+      m = tt && al?.artist ? { artist: al.artist, track: tt.name, album: al.name } : undefined;
+    } else if (s.key.startsWith("artist") || s.key === "time") m = byArtist(d.top.artist[0]?.name);
+    else if (s.key === "alltime") m = byArtist(d.allTime?.name);
+    if (!m && tracks.length) {
+      for (let tries = 0; tries < tracks.length; tries++) {
+        const c = asMusic(tracks[rot++ % tracks.length]);
+        if (c && musicKey(c) !== prev) {
+          m = c;
+          break;
+        }
+      }
+    }
+    s.music = m;
+    prev = musicKey(m);
+  }
 }
 
 // ── 모든 슬라이드를 이미지로 한 번에 저장 ───────────────────────────
@@ -857,6 +931,7 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [musicOn, setMusicOn] = useState(readMusicOn);
   const pressedAt = useRef(0);
   const partial = year === currentYear();
 
@@ -922,6 +997,19 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
   }, [next, prev, onClose, picking]);
 
   const slide = slides[index];
+  const playing = useReplayMusic(slide?.music, musicOn, paused || picking);
+  useEffect(() => {                                   // 곡 주소를 미리 받아 둔다 (차례로, 서버가 Deezer 를 천천히 부르게)
+    let cancelled = false;
+    (async () => {
+      for (const m of new Map(slides.filter((x) => x.music).map((x) => [musicKey(x.music), x.music!])).values()) {
+        if (cancelled) return;
+        await previewUrl(m);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [slides]);
   const tapZone = (dir: "prev" | "next") => (e: React.MouseEvent) => {
     e.stopPropagation();
     if (Date.now() - pressedAt.current > 300) return;     // 길게 누른 것(멈춤)은 이동으로 치지 않는다
@@ -957,6 +1045,22 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
           ))}
         </div>
         <button className="aym-story-close" onClick={onClose} aria-label="닫기">✕</button>
+        <button
+          className="aym-story-sound"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMusicOn((v) => {
+              saveMusicOn(!v);
+              return !v;
+            });
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          aria-label={musicOn ? "배경 음악 끄기" : "배경 음악 켜기"}
+          aria-pressed={musicOn}
+        >
+          ♪
+        </button>
+        {musicOn && playing && <div className="aym-story-nowplaying">♪ {playing.track} · {playing.artist}</div>}
 
         {!data ? (
           <SlideView key="loading" year={year} slide={{ key: "loading", tint: "#4b4b56", node: <div className="aym-story-text" style={{ opacity: 0.8 }}>한 해의 기록을 모으는 중…</div> }} />

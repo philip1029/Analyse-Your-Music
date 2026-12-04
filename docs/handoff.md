@@ -156,6 +156,22 @@
 - 이름 변경 뒤 이름 키 저장소 점검 ✅ (2026-12-04, 커밋 전 확인 대기): 병합 규칙 48개 기준으로 확인. 태그 캐시(별칭 해석)·직접 올린 커버는 문제 없음. 고친 것: ① 곡 길이 — `DurationLookup._get` 이 병합 전 이름의 길이를 이어 씀 (Tori no Uta 58행이 0분이던 문제), ② 즐겨찾기 — `library.select_rows` 가 `keys.merged_targets` 로 병합 전 이름을 찾음, ③ 앨범 커버 — `/api/album-art` 가 앨범 대표 아티스트·병합 전 이름의 캐시 커버로 대체 조회. 병합 규칙 읽기는 `keys._load_merges()` 한 곳(artist_merge.txt + 규칙 폴더 옆 artist_canonical.txt). 남은 것: 연도 8건·사진 1건은 병합 전 이름에만 있으나 새로고침 파이프라인이 MusicBrainz 로 다시 채운다.
 - 알려진 한계: 앨범 규칙은 아티스트 이름 기준이라, 앨범을 바꾼 뒤 아티스트를 따로 바꾸면 옛 규칙이 안 맞는다 (한꺼번에 바꾸기는 이 순서를 지킨다). 같은 곡의 Apple/Last.fm 이중 기록이 제목 차이로 정리에서 빠질 수 있다 (Tori no uta / Tori no Uta (off vocal version)).
 
+- 이후 고친 것 (2026-12-04, 커밋됨): MusicBrainz 검색이 릴리스 표기(`artist:`)와 대표 이름(`artistname:`) 둘 다로 찾음 (혁오↔HYUKOH), "A/B" 처럼 기호로 이어진 제목은 부분 검색 보조(`_title_parts`, 제목이 정규화해서 같을 때만 채택),
+  역방향 이름 바꾸기 규칙은 `title_merge._without_inverse` 로 되돌리기, 등록된 앨범이 철자만 다르면 `mb_title` 로 "이 표기로 바꾸기" 제안 (`album_registry.VERSION=8`, 이전 등록 결과는 `TRUSTED_OLD` 로 유지 — 다시 확인해야 `mb_title` 이 채워짐),
+  앨범 연도가 병합 전 이름에서 이어짐(`album_years.get` 의 `merged_sources`), 이미지 프록시 재시도(404/429/5xx, `RETRIES=2`).
+- 아티스트 사진이 없을 때 그 아티스트의 가장 많이 들은 앨범 커버를 대신 쓰는 설정 (데이터 화면 체크박스, `.env ARTIST_ALBUM_COVER_FALLBACK`, 기본 켜짐; `artist_cover.top_albums`, `/api/artist-art` 가 `source: "album"` 으로 알림).
+
+- Replay·공유 이미지 다듬기 (2026-12-04): 요약 이미지(`Share.tsx` `head`/`drawBrand`)와 레이스 영상의 로고를 Replay 머리글처럼 위 오른쪽으로 통일. Replay 의 이정표는 최종 달성 기록을 큰 숫자로(`MilestoneList`), 빈 아래쪽을 채우는 그림 추가(새로 만난 음악 월별 막대 `NewByMonth`, 가장 많이 들은 날 `CalendarArt`, 장르 8개).
+- Replay 배경 음악: 슬라이드마다 Deezer 30초 미리듣기(`lastfm/track_preview.py`, `GET /api/track-preview`, 캐시 `backend/cache/track_previews/`)를 `replayMusic.ts` 가 틀고 ♪ 버튼으로 끈다(설정은 브라우저에 저장). 곡 고르기는 규칙: 1위 노래·앨범·아티스트 슬라이드는 그 항목의 곡, 나머지는 올해 많이 들은 노래를 차례로(`assignMusic`). Deezer 결과는 아티스트 이름과 제목(+버전 꼬리표)이 정규화해서 같은 것만 쓰고 Instrumental·Live·Remix 등 다른 버전은 제외 — 크레딧 이름이 다른 곡은 못 찾을 수 있다(그 슬라이드는 무음). 규칙을 바꾸면 `track_preview.VERSION` 을 올려 캐시를 버린다.
+
+### 작업 17. 청취 스타일 (규칙 기반 취향 라벨) — ✅ 끝남 (2026-12-04)
+- 사용자가 YouTube Music 연말 요약·stats.fm "Your February report" 예시에서 월간 리포트와 규칙 기반 취향 라벨을 골랐다. 처음엔 Replay 식 슬라이드 스토리로 만들었지만 "카드 말고 기존 기간 선택으로 사이트에 그대로 나오게" 라는 요청으로 **스토리는 버리고**
+  개요 구역의 "청취 스타일" 섹션(`frontend/src/StyleCard.tsx`, TopCards 아래)으로 바꿨다. 위쪽에서 고른 기간(전체·연·월·직접 입력, `buildQuery`)을 그대로 따른다. 지난 기간 비교는 개요 카드(OverviewCards)가 이미 하고 있어 넣지 않았다.
+- 백엔드: `analysis/period_report.py` 의 `build_range_report(df, start, end)` → `GET /api/report/style?start=&end=`. 취향 라벨(`taste_label`) + 새로 만난 음악(`discoveries`: 그 기간 전엔 한 번도 안 들은 아티스트·곡, 기록이 그 기간부터면 null) + 연속 청취일(`streak`) + 들은 날.
+- 취향 라벨(소리 분석 없음): ① 반복 비율 = 1-(서로 다른 곡/재생) → 반복 감상형·균형형·탐색형, ② 하루별 청취량 고름(정규화 엔트로피) → 꾸준한·고르게 듣는·몰아 듣는, ③ 새 아티스트 재생 비율 → 새 음악 탐험·익숙한 음악 위주, ④ 시간대(새벽·오전·오후·저녁밤) 점유율 40% 이상이면 "○○ 리스너", 아니면 "하루 종일 듣는 리스너".
+  기준값은 `period_report.THRESHOLDS` (주·월·연·전체 따로; 구간 길이로 종류를 고름 `WEEK_MAX_DAYS`=10, `MONTH_MAX_DAYS`=62, 기간 선택이 "전체"면 전체 기준). 재생이 30회 미만이면 보류(`MIN_PLAYS`). 기준값은 사용자 실제 데이터의 월별 분포를 보고 잡았으니(매달 같은 라벨이 되지 않게) 기록이 달라지면 이 표만 고치면 된다.
+- 테스트 `tests/test_period_report.py` (합성 데이터). 아직 안 한 것: 월간·주간 리포트를 별도 화면/이미지로 만들기(사용자가 원치 않아 접음), 라벨을 공유 이미지에 넣기.
+
 ### 작업 14. ZIP 으로 받은 사용자의 업데이트 (제안 — 사용자 확인 대기)
 - 사용자 요청: "zip 으로 다운 받는 사람도 고려하고 싶다". 지금 업데이트 버튼은 `git pull origin main` 이라 git 저장소가 아니면 동작하지 않는다.
 - 제안: git 저장소면 지금처럼 `git pull`, 저장소가 아니면 버튼 대신 "새 버전이 있어요, 여기서 받으세요" 링크(릴리스 페이지)만 보여 준다. 새 버전 확인은 이미 `VERSION` 으로 하고 있어 그대로 쓴다. 사용자 데이터(`data/`, `.env`)는 ZIP 을 새로 풀어도 남도록 폴더를 지우지 말고 덮어쓰라고 안내한다. (작업 5 로 규칙 파일이 `data/rules/` 에 모여 있어 도움이 된다.)

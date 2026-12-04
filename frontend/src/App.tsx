@@ -18,6 +18,7 @@ import { RaceTab } from "./Race";
 import { DiscoveryList } from "./DiscoveryList";
 import { CAT, type Cat } from "./theme";
 import { ALL_TIME, PeriodBar } from "./PeriodBar";
+import { StyleCard } from "./StyleCard";
 import { Reveal, Skeleton, prefersReducedMotion, useInView } from "./motion";
 import { RankRow } from "./RankRow";
 import { MetaBar } from "./MetaBar";
@@ -1356,6 +1357,8 @@ const handleCopyPrompt = () => {
             <Milestones />
 
             <TopCards query={buildQuery} total={stats.total_scrobbles} onOpen={openInLibrary} onMore={openListInLibrary} />
+
+            <StyleCard query={buildQuery} rangeLabel={dateRange.label} />
 
             <FunFactCard />
             <RecommendCard onOpen={openInLibrary} />

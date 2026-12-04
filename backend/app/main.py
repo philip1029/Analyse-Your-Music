@@ -21,8 +21,10 @@ from app.lastfm import cover_overrides
 from app.analysis.cover_audit import audit_albums, check_unchecked
 from app.lastfm.image_proxy import fetch_image
 from app.analysis.report_card import build_report_card
+from app.analysis.period_report import build_range_report
 from app.analysis.overview_cards import build_overview_cards
 from app.lastfm.artist_art import get_artist_art
+from app.lastfm.track_preview import get_track_preview
 from app.analysis.validation import validate_csv
 from app.analysis.filters import filter_by_date_range
 from app.analysis.keys import unique_count, resolve_all
@@ -1604,6 +1606,12 @@ def cover_check(limit: int = 30, top: int = 300):
     return check_unchecked(df, api_key, min(max(1, limit), 100), min(max(10, top), 1000))
 
 
+@app.get("/api/track-preview")
+def track_preview(artist: str = "", track: str = "", album: str = ""):
+    """곡의 30초 미리듣기 주소 (Deezer, 디스크 캐시). 못 찾으면 url 이 null. Replay 배경 음악이 쓴다."""
+    return get_track_preview(artist, track, album)
+
+
 @app.get("/api/artist-art")
 def artist_art(artist: str = ""):
     """아티스트 사진 주소를 반환한다. 사용자가 직접 올린 사진이 있으면 그것을, 없으면 Deezer 검색(디스크 캐시)을 쓴다."""
@@ -1737,6 +1745,18 @@ def ai_prompt(start: str | None = None, end: str | None = None):
 def me():
     """공유 이미지 머리글 등에 쓰는 Last.fm 사용자 이름 (없으면 null)."""
     return {"username": lastfm_username()}
+
+
+@app.get("/api/report/style")
+def report_style(start: str | None = None, end: str | None = None):
+    """위쪽에서 고른 기간의 청취 스타일(취향 라벨) · 새로 만난 음악 · 연속 청취일. 새 아티스트 판정을 위해 기간 이전 기록까지 본다."""
+    df = get_filtered_df(None, None)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    try:
+        return build_range_report(df, start, end)
+    except ValueError as e:
+        return {"error": str(e)}
 
 
 @app.get("/api/report-card")

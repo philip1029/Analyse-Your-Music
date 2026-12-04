@@ -44,7 +44,7 @@ from app.analysis.taste import (
 )
 from app.analysis.diversity import compute_diversity
 from app.version_check import check_for_update, apply_update
-from app import apple_files, album_years, album_registry
+from app import apple_files, album_years, album_registry, artist_cover, env_config
 from app.musicbrainz import MusicBrainz
 from app.refresh_progress import META_STEPS, RefreshProgress
 from app.analysis.decades import build_decades, list_albums
@@ -1610,7 +1610,30 @@ def artist_art(artist: str = ""):
     manual = cover_overrides.get_url("artist", artist)
     if manual:
         return {"url": manual, "cached": True, "source": "manual"}
-    return get_artist_art(artist)
+    result = get_artist_art(artist)
+    if result.get("url") or not artist or not env_config.artist_cover_fallback():
+        return result
+    # 사진이 없는 아티스트: 가장 많이 들은 앨범부터 커버를 찾아 대신 쓴다 (설정: 데이터 → 아티스트 사진 대체)
+    key = os.environ.get("LASTFM_API_KEY") or None
+    for album in artist_cover.top_albums(get_filtered_df(None, None), artist):
+        manual_album = cover_overrides.get_url("album", artist, album)
+        if manual_album:
+            return {"url": manual_album, "cached": True, "source": "album"}
+        alt = get_album_art(artist, album, key)
+        if alt.get("url"):
+            return {**alt, "source": "album"}
+    return result
+
+
+class ArtistCoverBody(BaseModel):
+    enabled: bool
+
+
+@app.post("/api/artist-cover-fallback")
+def artist_cover_fallback_set(body: ArtistCoverBody):
+    """사진이 없는 아티스트에 가장 많이 들은 앨범 커버를 대신 쓰는 설정을 켜고 끈다."""
+    env_config.set_artist_cover_fallback(body.enabled)
+    return {"artist_cover_fallback": env_config.artist_cover_fallback()}
 
 
 @app.get("/api/discovery/summary")

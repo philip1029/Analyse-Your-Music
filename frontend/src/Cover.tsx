@@ -33,6 +33,11 @@ export function coverPath(kind: "album" | "artist", artist: string | null, album
   return null;
 }
 
+// 설정을 바꾸는 등 모든 커버의 결과가 달라질 수 있을 때 기억해 둔 것을 전부 잊게 한다 (이미 그려진 것은 새로고침하면 다시 묻는다)
+export function clearCoverMemo() {
+  coverMemo.clear();
+}
+
 // 직접 지정/변경한 뒤 이전 결과를 잊게 한다 (다음에 Cover 가 그려질 때 새로 묻는다)
 export function invalidateCover(kind: "album" | "artist", artist: string | null, album?: string | null) {
   const path = coverPath(kind, artist, album);

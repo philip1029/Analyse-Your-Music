@@ -1,3 +1,4 @@
+import { clearCoverMemo } from "./Cover";
 import { useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
 import { BASE_URL } from "./config";
 import { monthKey, useTimeZone } from "./tz";
@@ -716,7 +717,7 @@ const handleCopyPrompt = () => {
     goTo("music", "library");
   };
 
-  const [configStatus, setConfigStatus] = useState<{ has_api_key: boolean; username: string; has_listenbrainz_token?: boolean; listenbrainz_username?: string; apple_dir?: string; apple_files?: Record<string, boolean> } | null>(null);
+  const [configStatus, setConfigStatus] = useState<{ has_api_key: boolean; username: string; has_listenbrainz_token?: boolean; listenbrainz_username?: string; apple_dir?: string; artist_cover_fallback?: boolean; apple_files?: Record<string, boolean> } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [usernameInput, setUsernameInput] = useState("");
   const [lbTokenInput, setLbTokenInput] = useState("");
@@ -1022,6 +1023,17 @@ const handleCopyPrompt = () => {
     tagsLoadedFor.current = loadArtistTagsPage;
     loadArtistTagsPage(1);
   }, [tasteReached, loadArtistTagsPage]);
+
+  const handleArtistCoverFallback = (enabled: boolean) => {
+    setConfigStatus((prev) => (prev ? { ...prev, artist_cover_fallback: enabled } : prev));          // 바로 보이게 먼저 바꾸고, 저장이 안 되면 되돌린다
+    fetch(`${BASE_URL}/api/artist-cover-fallback`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) })
+      .then((res) => res.json())
+      .then((d) => {
+        setConfigStatus((prev) => (prev ? { ...prev, artist_cover_fallback: d.artist_cover_fallback ?? enabled } : prev));
+        clearCoverMemo();
+      })
+      .catch(() => setConfigStatus((prev) => (prev ? { ...prev, artist_cover_fallback: !enabled } : prev)));
+  };
 
   const handleSaveConfig = () => {
     setSavingConfig(true);
@@ -1822,6 +1834,20 @@ const handleCopyPrompt = () => {
               <button onClick={handleSaveConfig} disabled={savingConfig} style={{ padding: "0.5rem 1rem" }}>
                 {savingConfig ? "저장 중..." : "저장"}
               </button>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: "0.5rem", marginTop: "1.1rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={configStatus?.artist_cover_fallback ?? true}
+                  onChange={(e) => handleArtistCoverFallback(e.target.checked)}
+                  style={{ marginTop: "0.25rem" }}
+                />
+                <span style={{ lineHeight: 1.5 }}>
+                  사진이 없는 아티스트는 가장 많이 들은 앨범 커버로 대신하기
+                  <span style={{ display: "block", color: "#999", fontSize: "0.8rem" }}>
+                    아티스트 사진을 못 찾았을 때만 그 아티스트의 개인 최고 스크로블 앨범 커버를 써요. 직접 지정한 사진이 있으면 그것이 먼저예요. 바로 저장되고, 이미 열린 화면은 새로고침하면 바뀌어요.
+                  </span>
+                </span>
+              </label>
               {configMessage && <p style={{ color: "#999", margin: "0.6rem 0 0" }}>{configMessage}</p>}
             </div>
 

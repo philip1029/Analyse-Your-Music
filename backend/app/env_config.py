@@ -54,6 +54,18 @@ def _env_value(key: str) -> str:
     return (values.get(key) or os.environ.get(key) or "").strip()
 
 
+ARTIST_COVER_KEY = "ARTIST_ALBUM_COVER_FALLBACK"
+
+
+def artist_cover_fallback() -> bool:
+    """사진이 없는 아티스트에 그 아티스트의 가장 많이 들은 앨범 커버를 대신 쓸지. 기본은 켜짐 (.env 에 0 / false / no / off 를 적으면 꺼짐)."""
+    return _env_value(ARTIST_COVER_KEY).lower() not in ("0", "false", "no", "off")
+
+
+def set_artist_cover_fallback(on: bool) -> None:
+    _set_or_clear(ARTIST_COVER_KEY, "" if on else "0")                   # 켜짐이 기본이라 켤 때는 줄을 지운다
+
+
 def listenbrainz_configured() -> bool:
     """ListenBrainz 토큰이나 유저네임이 있으면 True. 있으면 새로고침이 Last.fm 대신 ListenBrainz 에서 받는다."""
     return any(_env_value(k) for k in ("LISTENBRAINZ_TOKEN", "LISTENBRAINZ_USERNAME"))
@@ -73,6 +85,7 @@ def get_config_status() -> dict:
         "has_listenbrainz_token": bool(_env_value("LISTENBRAINZ_TOKEN")),
         "listenbrainz_username": _env_value("LISTENBRAINZ_USERNAME"),
         "apple_dir": apple_dir,
+        "artist_cover_fallback": artist_cover_fallback(),
         "apple_files": _apple_files_in(Path(apple_dir)) if apple_dir and Path(apple_dir).is_dir() else {},
     }
 

@@ -90,6 +90,12 @@ class PreviewTest(unittest.TestCase):
         self.assertIn("이미", preview(frame(), "The Black Skirts", "Other", self.path)["error"])
         self.assertIn("통일 이름이 될 수 없어요", preview(frame(), "Other", "The Black Skirts", self.path)["error"])
 
+    def test_reverse_of_existing_rule_explains_undo(self):
+        add_rule(self.path, "The Black Skirts", "검정치마")
+        err = preview(frame(), "검정치마", "The Black Skirts", self.path, allow_new=True)["error"]
+        self.assertIn("되돌린 뒤", err)
+        self.assertNotIn("를 고르세요", err)
+
 
 class RulesFileTest(unittest.TestCase):
     def test_add_and_restore(self):

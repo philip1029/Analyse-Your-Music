@@ -62,6 +62,9 @@ def preview(df: pd.DataFrame, variant: str, canonical: str, rules_path: Path, al
         rules = load_rules(rules_path)
         if variant in rules:
             out["error"] = f"‘{variant}’ 는 이미 ‘{rules[variant]}’ 로 합치는 규칙이 있어요."
+        elif canonical in rules and rules[canonical] == variant:
+            out["error"] = (f"‘{canonical}’ → ‘{variant}’ 로 합쳐 둔 규칙이 남아 있어서, 반대 방향(‘{variant}’ → ‘{canonical}’)으로는 바꿀 수 없어요. "
+                            f"먼저 병합 → 아티스트에서 ‘{canonical}’ → ‘{variant}’ 를 되돌린 뒤 다시 바꾸세요.")
         elif canonical in rules:
             out["error"] = f"‘{canonical}’ 는 이미 ‘{rules[canonical]}’ 로 합치는 규칙이 있어서 통일 이름이 될 수 없어요. ‘{rules[canonical]}’ 를 고르세요."
         # 이름을 바꾸면 같은 초·같은 곡이 겹치는 행(uts+artist+track 중복)이 있는지

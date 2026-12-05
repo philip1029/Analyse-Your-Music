@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { BASE_URL } from "./config";
+import { useDetail, type DetailTarget } from "./detail";
 import { LINE } from "./RankRow";
 import { cover, drawBrand, logoReady } from "./Share";
 import { tagEmoji } from "./tagEmoji";
@@ -114,6 +115,7 @@ type View = {
   useCover: boolean;
   ys: Map<string, number>;
   scale: { max: number };
+  hits: { y0: number; y1: number; e: Entity }[];                    // 이번 프레임에 그려진 줄의 세로 범위(캔버스 좌표) — 일시정지 중 클릭한 줄을 찾는 데 쓴다
   lead: { key: string | null; flash: number; held: number };   // 1위가 바뀌면 flash 가 1 로 올라가고 서서히 줄어든다 (held: 지금 1위가 자리를 지킨 시간)
 };
 
@@ -128,6 +130,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, v: View, t: number, dt: number
 
   ctx.fillStyle = th.bg;
   ctx.fillRect(0, 0, W, H);
+  v.hits.length = 0;
 
   // 지금 시점의 값과 순위
   const cur = race.entities.map((e, idx) => ({ e, idx, val: lerp(e.values[i], e.values[Math.min(i + 1, last)], f) }));
@@ -199,6 +202,7 @@ function drawFrame(ctx: CanvasRenderingContext2D, v: View, t: number, dt: number
 
     const color = (v.useCover && v.colors.get(c.e.key)) || PALETTE[c.idx % PALETTE.length];
     const top0 = headerH + y * rowH;
+    v.hits.push({ y0: top0, y1: top0 + rowH, e: c.e });
     const w = Math.max(barH, (c.val / v.scale.max) * maxBarW);
     const by = stacked ? top0 + rowH * 0.4 : top0 + (rowH - barH) / 2;
     const alpha = Math.max(0, Math.min(1, topN + 0.2 - y));
@@ -345,6 +349,7 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
   // 애니메이션 상태는 ref 에 둔다 (프레임마다 React 를 다시 그리지 않기 위해)
   const st = useRef({ t: 0, playing: false, speed: 1, slow: true, slowMin: DEFAULT_SLOW, cancel: false, events: [] as number[], last: 0, hold: 0, ys: new Map<string, number>(), scale: { max: 1 }, images: new Map<string, HTMLImageElement | null>(), colors: new Map<string, string>(), lead: { key: null as string | null, flash: 0, held: 0 }, recorder: null as null | { stop: () => void } });
   const view = useRef<View | null>(null);
+  const openDetail = useDetail();
 
   useEffect(() => {
     fetch(`${BASE_URL}/api/me`).then((r) => r.json()).then((d) => setUsername(d.username ?? null)).catch(() => undefined);
@@ -430,7 +435,7 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
       return;
     }
     const username0 = username ? `${username}의 ` : "";
-    view.current = { race, topN, ratio, theme: themeId, title: `${username0}${CAT_LABEL[race.cat]} 랭킹`, images: st.current.images, colors: st.current.colors, useCover: coverColors, ys: st.current.ys, scale: st.current.scale, lead: st.current.lead };
+    view.current = { race, topN, ratio, theme: themeId, title: `${username0}${CAT_LABEL[race.cat]} 랭킹`, images: st.current.images, colors: st.current.colors, useCover: coverColors, ys: st.current.ys, scale: st.current.scale, lead: st.current.lead, hits: [] };
   }, [race, topN, ratio, themeId, username, coverColors]);
 
   const finish = useCallback(() => {
@@ -480,6 +485,30 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
       c.height = HEIGHT[ratio];
     }
   }, [ratio]);
+
+  // 일시정지 중에 막대 한 줄을 누르면 그 대상의 상세(서랍)를 연다. 재생 중에는 막대가 계속 움직여서 누른 줄을 믿을 수 없으니 아무 일도 없다.
+  // 장르·태그 줄은 상세가 없다.
+  const hitAt = (e: React.MouseEvent<HTMLCanvasElement>): DetailTarget | null => {
+    const v = view.current;
+    const canvas = canvasRef.current;
+    if (!v || !canvas || st.current.playing || v.race.cat === "tag") return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.height === 0) return null;
+    const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const hit = v.hits.find((h) => y >= h.y0 && y < h.y1);
+    if (!hit) return null;
+    const en = hit.e;
+    if (v.race.cat === "artist") return { kind: "artist", name: en.name };
+    if (v.race.cat === "album") return { kind: "album", name: en.name, artist: en.artist };
+    return { kind: "track", name: en.name, artist: en.artist, album: null };
+  };
+  const onCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const t = hitAt(e);
+    if (t) openDetail(t);
+  };
+  const onCanvasMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (canvasRef.current) canvasRef.current.style.cursor = hitAt(e) ? "pointer" : "default";
+  };
 
   const play = () => {
     const s = st.current;
@@ -550,7 +579,7 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
     const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => (failure = e as Error) });
     encoder.configure(config);
     // 화면 재생과 섞이지 않도록 애니메이션 상태(순위 위치·축·1위)는 새로 만들고, 이미지와 색만 공유한다
-    const clip: View = { ...v0, ys: new Map(), scale: { max: 1 }, lead: { key: null, flash: 0, held: 0 } };
+    const clip: View = { ...v0, ys: new Map(), scale: { max: 1 }, lead: { key: null, flash: 0, held: 0 }, hits: [] };
     const last = race.periods.length - 1;
     const rate = PERIODS_PER_SEC[race.step];
     const dt = 1 / VIDEO_FPS;
@@ -748,6 +777,9 @@ export function RaceTab({ query }: { query: (extra?: Record<string, string | num
       <div style={{ display: "flex", gap: "1.2rem", flexWrap: "wrap", alignItems: "flex-start" }}>
         <canvas
           ref={canvasRef}
+          onClick={onCanvasClick}
+          onMouseMove={onCanvasMove}
+          title={race && race.cat !== "tag" && !playing ? "이름을 누르면 상세가 열려요" : undefined}
           width={W}
           height={HEIGHT[ratio]}
           style={{ width: "min(100%, 400px)", height: "auto", aspectRatio: `${W} / ${HEIGHT[ratio]}`, borderRadius: 10, border: LINE, background: "#121214" }}

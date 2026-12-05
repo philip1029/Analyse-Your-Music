@@ -7,7 +7,7 @@
 
 ---
 
-## 0. 처리 현황 (2026-12-03 갱신)
+## 0. 처리 현황 (2026-12-05 갱신)
 
 > 상황 변화: Last.fm API 가 2026-12-01부터 Pro 전용이 되어(오류 33), 수집은 ListenBrainz(`scripts/fetch_listenbrainz.py`, source=B)로 옮겼다. 정리한 기록 45,761개는 ListenBrainz 에 올렸다 (`scripts/export_listenbrainz.py`).
 
@@ -32,7 +32,8 @@
 | 첫 실행 마법사 | ⏳ | |
 | `install-deps`·`debug/empty-album` 엔드포인트 제거 (설정 화면의 "의존 모듈 설치" 버튼 포함), `update-apply` 쓰기 보호 확인 | ✅ 두 엔드포인트와 `deps_install.py` 삭제. `update-apply` 는 POST 전용이고 다른 사이트·낯선 Host 요청은 핸들러 전에 막힌다는 걸 테스트로 고정 | `backend/app/main.py`, `frontend/src/App.tsx`, `tests/test_endpoint_protection.py` |
 | `cache/invalidate-aliases` 정리 | ✅ 엔드포인트와 데이터 구역 버튼을 없애고 `scripts/invalidate_alias_cache.py` 로 옮김 (기본 dry-run, `--apply`, `--json`) | `backend/app/lastfm/client.py`, `scripts/invalidate_alias_cache.py`, `tests/test_invalidate_alias_cache.py` |
-| 기능 통합(중점 A), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md` |
+| 곡·앨범·아티스트 상세를 어디서나 같은 방법으로 열기 (기능 통합 S1·S2) | ✅ 공용 `openDetail`(React context) 하나, 상세는 오른쪽 서랍(폰은 전체 화면 시트), 주소 해시로 뒤로 가기·새로고침. 순위·Top·검색·추천·발견·다시 듣기·취향 태그 표에 더해 청취 스타일·연대별·레이스(일시정지 중)·Replay(서랍이 Replay 위에 뜸)·Did you know?(서버가 준 `refs`)에서도 열린다. 이정표 카드(숫자뿐)와 기록 정리 도구 안의 이름(S4 에서 옮길 때)은 제외 | `frontend/src/detail.tsx`·`DetailDrawer.tsx`·`DetailViews.tsx`, `StyleCard.tsx`·`DecadeCard.tsx`·`Race.tsx`·`ReplayStory.tsx`·`FunFactCard.tsx`, `backend/app/analysis/fun_facts.py`, `tests/test_fun_facts.py`, `docs/layout-restructure-plan.md` |
+| 기능 통합의 나머지(상세 정보 추가, 기록 정리·내보내기 통합, 요약 구역 정리), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md`, `docs/layout-restructure-plan.md` |
 
 ---
 

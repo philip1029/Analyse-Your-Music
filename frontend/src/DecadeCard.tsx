@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { AlbumYearEditor } from "./AlbumYearEditor";
 import { BASE_URL } from "./config";
+import { useDetail } from "./detail";
 import { Num, Skeleton, stagger, Reveal } from "./motion";
 import { LINE } from "./RankRow";
 import { CAT, MUTED, SCROBBLE_COLOR, catPill } from "./theme";
@@ -30,6 +31,15 @@ const METRICS: { key: MetricKey; label: string; color: string; unit: string }[] 
 ];
 const SOURCE_LABEL: Record<string, string> = { musicbrainz: "MusicBrainz", "musicbrainz:apple": "MusicBrainz+Apple", apple: "Apple", manual: "수동 보정" };
 
+// 앨범·아티스트 이름을 눌러 공용 상세(서랍)를 연다
+function DetailLink({ children, onOpen, title }: { children: React.ReactNode; onOpen: () => void; title: string }) {
+  return (
+    <span role="button" tabIndex={0} title={title} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()} style={{ cursor: "pointer", textDecoration: "underline dotted", textUnderlineOffset: 3 }}>
+      {children}
+    </span>
+  );
+}
+
 const pill = (on: boolean, color: string): CSSProperties => ({ ...catPill(on, color), padding: "0.3rem 0.9rem", fontSize: "0.85rem" });
 
 export function DecadeCard({ query }: { query: (extra?: Record<string, string | number>) => string }) {
@@ -40,6 +50,7 @@ export function DecadeCard({ query }: { query: (extra?: Record<string, string | 
   const [message, setMessage] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [editing, setEditing] = useState(false);
+  const openDetail = useDetail();
 
   useEffect(() => {
     let cancelled = false;
@@ -143,7 +154,7 @@ export function DecadeCard({ query }: { query: (extra?: Record<string, string | 
                   <ol style={{ margin: "0 0 0.6rem 4.2rem", paddingLeft: "1.1rem", color: MUTED, fontSize: "0.88rem" }}>
                     {d.top.map((t) => (
                       <li key={`${t.artist}-${t.album}`}>
-                        <span style={{ color: "CanvasText" }}>{t.album}</span> — {t.artist} ({t.year}) · {t.plays.toLocaleString()}회
+                        <span style={{ color: "CanvasText" }}><DetailLink title="앨범 상세 보기" onOpen={() => openDetail({ kind: "album", name: t.album, artist: t.artist })}>{t.album}</DetailLink></span> — <DetailLink title="아티스트 상세 보기" onOpen={() => openDetail({ kind: "artist", name: t.artist })}>{t.artist}</DetailLink> ({t.year}) · {t.plays.toLocaleString()}회
                       </li>
                     ))}
                   </ol>
@@ -168,7 +179,7 @@ export function DecadeCard({ query }: { query: (extra?: Record<string, string | 
       )}
       {data.oldest && data.newest && (
         <p style={{ color: MUTED, fontSize: "0.82rem", margin: "0.2rem 0" }}>
-          가장 오래된 앨범: {data.oldest.album} — {data.oldest.artist} ({data.oldest.year}) · 가장 최근: {data.newest.album} — {data.newest.artist} ({data.newest.year})
+          가장 오래된 앨범: <DetailLink title="앨범 상세 보기" onOpen={() => openDetail({ kind: "album", name: data.oldest!.album, artist: data.oldest!.artist })}>{data.oldest.album}</DetailLink> — <DetailLink title="아티스트 상세 보기" onOpen={() => openDetail({ kind: "artist", name: data.oldest!.artist })}>{data.oldest.artist}</DetailLink> ({data.oldest.year}) · 가장 최근: <DetailLink title="앨범 상세 보기" onOpen={() => openDetail({ kind: "album", name: data.newest!.album, artist: data.newest!.artist })}>{data.newest.album}</DetailLink> — <DetailLink title="아티스트 상세 보기" onOpen={() => openDetail({ kind: "artist", name: data.newest!.artist })}>{data.newest.artist}</DetailLink> ({data.newest.year})
         </p>
       )}
 

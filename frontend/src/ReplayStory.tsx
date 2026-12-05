@@ -1,8 +1,9 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { getFontEmbedCSS, toPng } from "html-to-image";
 import { BASE_URL } from "./config";
+import { hashToTarget, useDetail, type DetailTarget } from "./detail";
 import { currentYear, useTimeZone } from "./tz";
 import { dominantColor } from "./coverColor";
 import { longDate } from "./format";
@@ -350,6 +351,42 @@ function SlideView({ slide, year }: { slide: Slide; year: number }) {
   );
 }
 
+// 이름·커버를 눌러 공용 상세(서랍)를 연다. 슬라이드 넘김과 겹치지 않게 눌러도 이전/다음으로 번지지 않고, 서랍이 열려 있는 동안은 슬라이드가 멈춘다.
+// 이미지로 저장할 때(StaticMotion)는 눌리는 요소가 아니라 그냥 글자·그림으로 그린다. plain: 밑줄 없이 눌림 표시(손가락 커서)만 — 목록 줄·커버처럼 이미 눌러 볼 모양인 곳용.
+const StoryOpen = createContext<(t: DetailTarget) => void>(() => {});
+
+function L({ to, as: Tag = "span", plain = false, className, style, children }: { to: DetailTarget; as?: "span" | "div" | "li"; plain?: boolean; className?: string; style?: CSSProperties; children: ReactNode }) {
+  const isStatic = useContext(StaticMotion);
+  const open = useContext(StoryOpen);
+  if (isStatic) return <Tag className={className} style={style}>{children}</Tag>;
+  const go = () => open(to);
+  return (
+    <Tag
+      role="button"
+      tabIndex={0}
+      title="상세 보기"
+      className={className}
+      onClick={(e: React.MouseEvent) => {
+        e.stopPropagation();                                   // 탭 영역(이전/다음)으로 번지지 않게
+        go();
+      }}
+      onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+      onKeyDown={(e: React.KeyboardEvent) => {
+        if (e.key === "Enter") {
+          e.stopPropagation();
+          go();
+        }
+      }}
+      style={{ ...style, pointerEvents: "auto", cursor: "pointer", ...(plain ? null : { textDecoration: "underline dotted", textUnderlineOffset: "0.15em", textDecorationThickness: "0.1em" }) }}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+const itemTo = (kind: Cat3, it: Top): DetailTarget =>
+  kind === "artist" ? { kind: "artist", name: it.name } : kind === "album" ? { kind: "album", name: it.name, artist: it.artist } : { kind: "track", name: it.name, artist: it.artist, album: null };
+
 // 이미지로 저장할 때는 조작 버튼을 그리지 않는다
 function Actions({ children }: { children: ReactNode }) {
   const isStatic = useContext(StaticMotion);
@@ -373,14 +410,14 @@ function listSlide(kind: Cat3, items: Top[], tint: string): Slide {
         <Rise i={1}>
           <ol className="aym-story-list">
             {items.map((it, i) => (
-              <li key={`${it.name}-${it.artist ?? ""}-${i}`}>
+              <L as="li" plain to={itemTo(kind, it)} key={`${it.name}-${it.artist ?? ""}-${i}`}>
                 <span className="r">{i + 1}</span>
                 {kind === "artist" ? <Thumb kind="artist" artist={it.name} em={2.4} keep /> : <Thumb kind="album" artist={it.artist} album={kind === "album" ? it.name : it.album} em={2.4} keep />}
                 <span className="t">
                   <b>{it.name}</b>
                   <span>{[it.seconds ? minText(it.seconds) : null, `${nf(it.count)}번`, kind === "artist" ? null : it.artist].filter(Boolean).join(" · ")}</span>
                 </span>
-              </li>
+              </L>
             ))}
           </ol>
         </Rise>
@@ -393,14 +430,14 @@ function listSlide(kind: Cat3, items: Top[], tint: string): Slide {
 function topSlide(kind: Cat3, items: Top[], total: number, uniq: number, detail: Detail | undefined, timeLeader: Top | undefined, tint: string): Slide {
   const first = items[0];
   const share = pct(first.count, total);
-  const thumb = kind === "artist" ? <Thumb kind="artist" artist={first.name} /> : <Thumb kind="album" artist={first.artist} album={kind === "album" ? first.name : first.album} />;
+  const thumb = <L plain to={itemTo(kind, first)}>{kind === "artist" ? <Thumb kind="artist" artist={first.name} /> : <Thumb kind="album" artist={first.artist} album={kind === "album" ? first.name : first.album} />}</L>;
   const facts: ReactNode[] = [];
-  if (kind === "album" && detail?.topTrack) facts.push(<>가장 반복해서 들은 곡 · <b>{detail.topTrack.name}</b> ({detail.topTrack.count}번)</>);
+  if (kind === "album" && detail?.topTrack) facts.push(<>가장 반복해서 들은 곡 · <L to={{ kind: "track", name: detail.topTrack.name, artist: first.artist, album: first.name }}><b>{detail.topTrack.name}</b></L> ({detail.topTrack.count}번)</>);
   else if (kind === "artist" && detail?.peak) facts.push(<>가장 많이 들은 달 · <b>{monthKo(detail.peak.month)}</b> ({detail.peak.count}번)</>);
   if (kind === "track" && detail && detail.seconds > 0) facts.push(<>들은 시간 · <b>{minText(detail.seconds)}</b></>);
   // 들은 시간으로 본 1위가 다르면 알려 준다 (긴 곡을 듣는 항목은 횟수로는 묻힌다)
-  if (timeLeader?.seconds && !sameItem(first, timeLeader)) facts.push(<>시간 기준 1위 · <b>{timeLeader.name}</b> ({minText(timeLeader.seconds)})</>);
-  if (items.length > 1) facts.push(<>{items.slice(1, 4).map((it, i) => <span key={i}>{i ? " · " : ""}{i + 2}위 <b>{it.name}</b></span>)}</>);
+  if (timeLeader?.seconds && !sameItem(first, timeLeader)) facts.push(<>시간 기준 1위 · <L to={itemTo(kind, timeLeader)}><b>{timeLeader.name}</b></L> ({minText(timeLeader.seconds)})</>);
+  if (items.length > 1) facts.push(<>{items.slice(1, 4).map((it, i) => <span key={i}>{i ? " · " : ""}{i + 2}위 <L to={itemTo(kind, it)}><b>{it.name}</b></L></span>)}</>);
 
   const lead = { artist: "1위를 차지한 아티스트는", album: "1위를 차지한 앨범은", track: "1위를 차지한 노래는" }[kind];
   const node = (
@@ -413,8 +450,8 @@ function topSlide(kind: Cat3, items: Top[], total: number, uniq: number, detail:
       </Rise>
       <Rise i={2}>
         <div className="aym-story-name">
-          {first.name}
-          {kind !== "artist" && first.artist && <small>{first.artist}</small>}
+          <L to={itemTo(kind, first)}>{first.name}</L>
+          {kind !== "artist" && first.artist && <small><L to={{ kind: "artist", name: first.artist }}>{first.artist}</L></small>}
         </div>
       </Rise>
       <Rise i={3}>
@@ -461,7 +498,7 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
             <Rise i={2}>
               <div className="aym-story-facts" style={{ fontSize: "4cqw", marginTop: "5cqw" }}>
                 <div>가장 즐겨 찾은 아티스트</div>
-                <div style={{ fontSize: "6cqw", fontWeight: 900, color: "#fff", whiteSpace: "normal" }}>{topArtist.name}</div>
+                <div style={{ fontSize: "6cqw", fontWeight: 900, color: "#fff", whiteSpace: "normal" }}><L to={{ kind: "artist", name: topArtist.name }}>{topArtist.name}</L></div>
               </div>
             </Rise>
           )}
@@ -491,13 +528,13 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
         <>
           <Rise i={0}><div className="aym-story-label">올해와 역대</div></Rise>
           <Rise i={1}><div className="aym-story-text">올해의 1위 아티스트는</div></Rise>
-          <Rise i={2}><div className="aym-story-name">{topArtist.name}<small>{nf(topArtist.count)}번 들었어요</small></div></Rise>
+          <Rise i={2}><div className="aym-story-name"><L to={{ kind: "artist", name: topArtist.name }}>{topArtist.name}</L><small>{nf(topArtist.count)}번 들었어요</small></div></Rise>
           {same ? (
             <Rise i={3}><div className="aym-story-text" style={{ fontSize: "5.4cqw" }}>전체 기간으로 봐도 가장 많이 들은 아티스트예요.</div></Rise>
           ) : (
             <>
               <Rise i={3}><div className="aym-story-text" style={{ marginTop: "4cqw" }}>역대 1위 아티스트는</div></Rise>
-              <Rise i={4}><div className="aym-story-name">{a.name}<small>지금까지 총 {nf(a.plays)}번</small></div></Rise>
+              <Rise i={4}><div className="aym-story-name"><L to={{ kind: "artist", name: a.name }}>{a.name}</L><small>지금까지 총 {nf(a.plays)}번</small></div></Rise>
               <Rise i={5}>
                 <div className="aym-story-text" style={{ fontSize: "5.4cqw" }}>
                   {a.yearPlays !== null ? <>올해는 {a.yearRank !== null ? <><b>{a.yearRank}위</b>, </> : null}<b>{nf(a.yearPlays)}번</b> 들었어요.</> : <>올해는 한 번도 안 들었어요.</>}
@@ -535,12 +572,12 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
           <Rise i={2}>
             <ol className="aym-story-rows" style={{ marginTop: "3cqw" }}>
               {d.leaders.map((l) => (
-                <li key={l.month}>
+                <L as="li" plain to={{ kind: "artist", name: l.name }} key={l.month}>
                   <span className="m">{monthKo(l.month)}</span>
                   <Thumb kind="artist" artist={l.name} em={1.6} keep />
                   <span className="n" style={{ fontWeight: bestLen >= 2 && bestNames.includes(l.name) ? 900 : 600 }}>{l.name}</span>
                   <span className="c">{nf(l.count)}번</span>
-                </li>
+                </L>
               ))}
             </ol>
           </Rise>
@@ -697,10 +734,10 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
   }
 
   // 13. 마지막: 한눈에 요약 (+ 공유·전체 저장)
-  const rows: { label: string; name: string; sub: string | null; thumb: ReactNode }[] = [];
-  if (d.top.artist[0]) rows.push({ label: "가장 많이 들은 아티스트", name: d.top.artist[0].name, sub: null, thumb: <Thumb kind="artist" artist={d.top.artist[0].name} em={1} /> });
-  if (d.top.album[0]) rows.push({ label: "가장 많이 들은 앨범", name: d.top.album[0].name, sub: d.top.album[0].artist, thumb: <Thumb kind="album" artist={d.top.album[0].artist} album={d.top.album[0].name} em={1} /> });
-  if (d.top.track[0]) rows.push({ label: "가장 많이 들은 노래", name: d.top.track[0].name, sub: d.top.track[0].artist, thumb: <Thumb kind="album" artist={d.top.track[0].artist} album={d.top.track[0].album} em={1} /> });
+  const rows: { label: string; name: string; sub: string | null; thumb: ReactNode; to: DetailTarget }[] = [];
+  if (d.top.artist[0]) rows.push({ label: "가장 많이 들은 아티스트", name: d.top.artist[0].name, sub: null, thumb: <Thumb kind="artist" artist={d.top.artist[0].name} em={1} />, to: itemTo("artist", d.top.artist[0]) });
+  if (d.top.album[0]) rows.push({ label: "가장 많이 들은 앨범", name: d.top.album[0].name, sub: d.top.album[0].artist, thumb: <Thumb kind="album" artist={d.top.album[0].artist} album={d.top.album[0].name} em={1} />, to: itemTo("album", d.top.album[0]) });
+  if (d.top.track[0]) rows.push({ label: "가장 많이 들은 노래", name: d.top.track[0].name, sub: d.top.track[0].artist, thumb: <Thumb kind="album" artist={d.top.track[0].artist} album={d.top.track[0].album} em={1} />, to: itemTo("track", d.top.track[0]) });
   out.push({
     key: "summary",
     tint: tints.album ?? "#c2602f",
@@ -710,14 +747,14 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
         <Rise i={1}>
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "4.4cqw" }}>
             {rows.map((r) => (
-              <li key={r.label} style={{ display: "flex", gap: "3.4cqw", alignItems: "center" }}>
+              <L as="li" plain to={r.to} key={r.label} style={{ display: "flex", gap: "3.4cqw", alignItems: "center" }}>
                 <span style={{ fontSize: "12cqw", display: "flex", flexShrink: 0 }}>{r.thumb}</span>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: "3.2cqw", fontWeight: 600, color: "rgba(255,255,255,0.8)" }}>{r.label}</div>
                   <div style={{ fontSize: "5.2cqw", fontWeight: 900, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</div>
                   {r.sub && <div style={{ fontSize: "3.3cqw", color: "rgba(255,255,255,0.8)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.sub}</div>}
                 </div>
-              </li>
+              </L>
             ))}
           </ul>
         </Rise>
@@ -1007,7 +1044,18 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
   const [paused, setPaused] = useState(false);
   const [picking, setPicking] = useState(false);
   const [musicOn, setMusicOn] = useState(readMusicOn);
+  const [detailOpen, setDetailOpen] = useState(false);   // 이름을 눌러 연 상세 서랍이 Replay 위에 떠 있는 동안: 슬라이드·음악을 멈추고 키 입력은 서랍이 받는다
   const pressedAt = useRef(0);
+  const openDetail = useDetail();
+  const openFromStory = useCallback((t: DetailTarget) => {
+    setDetailOpen(true);
+    openDetail(t);
+  }, [openDetail]);
+  useEffect(() => {
+    const sync = () => setDetailOpen(hashToTarget(window.location.hash) !== null);     // 서랍을 닫거나 뒤로 가기로 빠져나오면 주소 해시가 지워진다
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
   const partial = year === currentYear();
 
   useEffect(() => {
@@ -1049,9 +1097,10 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
     return () => window.removeEventListener(PICK_EVENT, open);
   }, []);
 
-  // 키보드와 배경 스크롤 잠금
+  // 키보드
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (detailOpen) return;                              // 서랍이 열려 있으면 Esc·방향키는 서랍 몫이다
       if (picking) {
         if (e.key === "Escape") setPicking(false);
         return;
@@ -1063,18 +1112,22 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
       } else if (e.key === "ArrowLeft") prev();
     };
     window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [next, prev, onClose, picking, detailOpen]);
+
+  // 배경 스크롤 잠금 (키 처리와 따로 둔다: 상세 서랍도 같은 값을 잠갔다 풀어서, 서랍을 여닫을 때 이 값이 흔들리면 안 된다)
+  useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [next, prev, onClose, picking]);
+  }, []);
 
   const slide = slides[index];
   const candidates = useMemo<Music[]>(() => (data?.musicPool ?? []).filter((t) => t.artist).map((t) => ({ artist: t.artist!, track: t.name, album: t.album })), [data]);
   const assigned = useSlideMusic(slides, candidates);
-  const { now: playing, blocked: musicBlocked } = useReplayMusic(slide ? assigned[slide.key] ?? undefined : undefined, musicOn, paused || picking);
+  const { now: playing, blocked: musicBlocked } = useReplayMusic(slide ? assigned[slide.key] ?? undefined : undefined, musicOn, paused || picking || detailOpen);
   const tapZone = (dir: "prev" | "next") => (e: React.MouseEvent) => {
     e.stopPropagation();
     if (Date.now() - pressedAt.current > 300) return;     // 길게 누른 것(멈춤)은 이동으로 치지 않는다
@@ -1103,7 +1156,7 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
             <i key={s.key} className={i < index ? "done" : i === index ? "on" : undefined}>
               <b
                 key={i === index ? `on${index}` : "x"}
-                style={i === index && (paused || picking) ? { animationPlayState: "paused" } : undefined}
+                style={i === index && (paused || picking || detailOpen) ? { animationPlayState: "paused" } : undefined}
                 onAnimationEnd={i === index && i < last ? next : undefined}
               />
             </i>
@@ -1133,7 +1186,9 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
         ) : slides.length === 0 ? (
           <SlideView key="empty" year={year} slide={{ key: "empty", tint: "#4b4b56", node: <div className="aym-story-text">{year}년에는 기록이 없어요.</div> }} />
         ) : (
-          <SlideView key={slide.key} slide={slide} year={year} />
+          <StoryOpen.Provider value={openFromStory}>
+            <SlideView key={slide.key} slide={slide} year={year} />
+          </StoryOpen.Provider>
         )}
 
         {/* 탭 영역: 왼쪽 1/3 은 이전, 오른쪽 2/3 는 다음 (공유 버튼 등은 이 위에 떠서 눌린다) */}

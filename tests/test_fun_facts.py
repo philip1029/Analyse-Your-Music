@@ -71,7 +71,8 @@ class BuildFactsTest(unittest.TestCase):
         facts = ff.build_facts(mk(rows), TODAY, ["x"])
         self.assertEqual(len({f["id"] for f in facts}), len(facts))
         for f in facts:
-            self.assertEqual(set(f), {"id", "group", "icon", "text"})
+            self.assertLessEqual({"id", "group", "icon", "text"}, set(f))
+            self.assertLessEqual(set(f), {"id", "group", "icon", "text", "refs"})        # refs 는 눌러서 열 이름이 있을 때만 (선택)
             self.assertTrue(f["text"])
 
 
@@ -272,6 +273,58 @@ class WordsFileTest(unittest.TestCase):
 
     def test_repo_file_has_words(self):
         self.assertTrue(ff.load_words())
+
+
+class RefsTest(unittest.TestCase):
+    """문장 속 이름을 눌러 상세를 열 수 있게 하는 refs: 문장에 나오는 순서대로, 곡·앨범은 아티스트와 함께 가리킨다."""
+
+    def check_order(self, fact):
+        pos = 0
+        for r in fact["refs"]:
+            i = fact["text"].find(r["text"], pos)
+            self.assertGreaterEqual(i, 0, (r, fact["text"]))
+            pos = i + len(r["text"])
+
+    def test_first_ever_links_artist_then_track(self):
+        f = ff._first_ever(ctx([("2025-01-01 10:00:00", "에이", "앨범1", "곡1"), ("2025-01-02 10:00:00", "비", "앨범2", "곡2")]))[0]
+        self.assertEqual(f["refs"], [{"kind": "artist", "text": "에이", "name": "에이"}, {"kind": "track", "text": "곡1", "name": "곡1", "artist": "에이"}])
+        self.check_order(f)
+
+    def test_same_name_for_artist_and_track_keeps_order(self):
+        f = ff._first_ever(ctx([("2025-01-01 10:00:00", "Same", "Al", "Same")]))[0]
+        self.check_order(f)
+        self.assertEqual([r["kind"] for r in f["refs"]], ["artist", "track"])
+
+    def test_long_title_uses_clipped_text_but_real_name(self):
+        long = "가" * 80
+        facts = ff._title_length(ctx([("2025-01-01 10:00:00", "에이", "Al", long), ("2025-01-02 10:00:00", "에이", "Al", "short")]))
+        f = next(x for x in facts if x["id"] == "long_title:long")
+        track = f["refs"][0]
+        self.assertEqual((track["kind"], track["name"], track["artist"]), ("track", long, "에이"))
+        self.assertNotEqual(track["text"], long)
+        self.check_order(f)
+
+    def test_album_binge_links_album_with_artist(self):
+        rows = []
+        for i in range(ff.MIN_ALBUM_BINGES):
+            rows += day_rows(f"2025-01-{i + 1:02d}", ff.MIN_ALBUM_RUN, artist="에이", album="앨범", track="곡{i}-" + str(i))
+        f = ff._album_binge(ctx(rows))[0]
+        self.assertEqual(f["refs"][0], {"kind": "album", "text": "앨범", "name": "앨범", "artist": "에이"})
+        self.assertEqual(f["refs"][1]["kind"], "artist")
+        self.check_order(f)
+
+    def test_facts_without_a_single_target_have_no_refs(self):
+        for f in ff.build_facts(mk(day_rows("2025-01-01", 5)), TODAY):
+            if f["group"] in ("one_play", "streak", "weekend", "title_word", "top_word", "same_title", "self_titled", "past_midnight"):
+                self.assertNotIn("refs", f)
+            for r in f.get("refs", []):
+                self.assertIn(r["text"], f["text"])
+                self.assertIn(r["kind"], ("artist", "album", "track"))
+
+    def test_json_serializable(self):
+        import json
+
+        json.dumps(ff.build_facts(mk(day_rows("2025-01-01", 8)), TODAY), ensure_ascii=False)
 
 
 class KoDateTest(unittest.TestCase):

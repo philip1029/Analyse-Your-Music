@@ -71,8 +71,27 @@ def ko_date(day) -> str:
     return f"{y}년 {int(m)}월 {int(d)}일"
 
 
-def _fact(group: str, icon: str, text: str, key: str = "") -> dict:
-    return {"id": f"{group}:{key}" if key else group, "group": group, "icon": icon, "text": text}
+def _fact(group: str, icon: str, text: str, key: str = "", refs: list[dict] | None = None) -> dict:
+    """refs: 문장 속 이름 중 눌러서 상세를 열 수 있는 것 (문장에 나오는 순서대로). 없으면 필드를 넣지 않는다."""
+    out = {"id": f"{group}:{key}" if key else group, "group": group, "icon": icon, "text": text}
+    refs = [r for r in refs or [] if r["text"] and r["name"] and r["text"] in text]
+    if refs:
+        out["refs"] = refs
+    return out
+
+
+def _ref(kind: str, text: str, name: str | None = None, artist: str | None = None) -> dict:
+    """kind: artist | album | track. text 는 문장에 나온 글자(길이를 줄여 쓴 제목일 수 있다), name 은 실제 이름.
+    앨범·곡은 아티스트와 함께 가리켜야 동명이 섞이지 않는다 (곡은 그 곡의 모든 재생을 본다)."""
+    r = {"kind": kind, "text": text, "name": name if name is not None else text}
+    if kind != "artist":
+        r["artist"] = artist or None
+    return r
+
+
+def _row_refs(r) -> list[dict]:
+    """"{아티스트}의 ‘{곡}’" 꼴(row_text) 문장의 이름 둘."""
+    return [_ref("artist", r["artist"]), _ref("track", r["track"], artist=r["artist"])]
 
 
 class _Ctx:
@@ -115,7 +134,7 @@ class _Ctx:
 
 def _first_ever(c: _Ctx):
     r = c.t.iloc[0]
-    return [_fact("first_ever", "🌱", f"가장 처음 기록된 스크로블은 {c.row_text(r)} 곡이에요 ({ko_date(r['day'])}).")]
+    return [_fact("first_ever", "🌱", f"가장 처음 기록된 스크로블은 {c.row_text(r)} 곡이에요 ({ko_date(r['day'])}).", refs=_row_refs(r))]
 
 
 def _first_this_year(c: _Ctx):
@@ -125,7 +144,7 @@ def _first_this_year(c: _Ctx):
         return []
     r = rows.iloc[0]
     label = "올해" if year == c.today.year else f"{year}년"
-    return [_fact("first_year", "🎆", f"{label} 첫 스크로블은 {c.row_text(r)} 곡이에요 ({ko_date(r['day'])}).")]
+    return [_fact("first_year", "🎆", f"{label} 첫 스크로블은 {c.row_text(r)} 곡이에요 ({ko_date(r['day'])}).", refs=_row_refs(r))]
 
 
 def _on_this_day(c: _Ctx):
@@ -140,7 +159,7 @@ def _on_this_day(c: _Ctx):
     top = rows.groupby("tkey").agg(artist=("artist", "first"), track=("track", "first"), n=("tkey", "size")).sort_values(["n", "track"], ascending=[False, True]).iloc[0]
     when = f"{c.today.year - year}년 전 오늘({ko_date(rows.iloc[0]['day'])})"
     more = f" 등 {len(rows)}곡을" if len(rows) > 1 else " 한 곡을"
-    return [_fact("on_this_day", "📅", f"{when}은 {top['artist']}의 ‘{top['track']}’{more} 들었어요.")]
+    return [_fact("on_this_day", "📅", f"{when}은 {top['artist']}의 ‘{top['track']}’{more} 들었어요.", refs=_row_refs(top))]
 
 
 def _milestones(c: _Ctx):
@@ -149,7 +168,7 @@ def _milestones(c: _Ctx):
         if n <= total:
             r = c.d.iloc[n - 1]
             if r["track"] and r["artist"]:
-                out.append(_fact("milestone", "🏁", f"{n:,}번째 스크로블은 {c.row_text(r)} 곡이었어요 ({ko_date(r['day'])}).", str(n)))
+                out.append(_fact("milestone", "🏁", f"{n:,}번째 스크로블은 {c.row_text(r)} 곡이었어요 ({ko_date(r['day'])}).", str(n), refs=_row_refs(r)))
     return out
 
 
@@ -191,11 +210,11 @@ def _title_length(c: _Ctx):
     out = []
     longest = c.uniq.loc[lens.idxmax()]
     if lens.max() >= MIN_LONG_TITLE:
-        out.append(_fact("long_title", "📏", f"가장 긴 곡 제목은 {int(lens.max())}글자예요: ‘{_clip(longest['track'])}’ — {longest['artist']}", "long"))
+        out.append(_fact("long_title", "📏", f"가장 긴 곡 제목은 {int(lens.max())}글자예요: ‘{_clip(longest['track'])}’ — {longest['artist']}", "long", refs=[_ref("track", _clip(longest["track"]), longest["track"], longest["artist"]), _ref("artist", longest["artist"])]))
     short = c.uniq[lens <= MAX_SHORT_TITLE].sort_values("plays", ascending=False)
     if len(short):
         r = short.iloc[0]
-        out.append(_fact("long_title", "🔹", f"가장 짧은 곡 제목은 ‘{r['track']}’ ({r['artist']}), {len(r['track'])}글자예요.", "short"))
+        out.append(_fact("long_title", "🔹", f"가장 짧은 곡 제목은 ‘{r['track']}’ ({r['artist']}), {len(r['track'])}글자예요.", "short", refs=[_ref("track", r["track"], artist=r["artist"]), _ref("artist", r["artist"])]))
     return out
 
 
@@ -227,7 +246,7 @@ def _repeat_in_day(c: _Ctx):
         return []
     day, tkey = per.idxmax()
     r = c.uniq.loc[tkey]
-    return [_fact("repeat_day", "🔁", f"하루에 같은 곡을 {n}번 반복한 날이 있어요: {ko_date(day)}, {c.row_text(r)}.")]
+    return [_fact("repeat_day", "🔁", f"하루에 같은 곡을 {n}번 반복한 날이 있어요: {ko_date(day)}, {c.row_text(r)}.", refs=_row_refs(r))]
 
 
 def _runs(c: _Ctx, key: str, gap: int) -> pd.DataFrame:
@@ -244,7 +263,7 @@ def _artist_run(c: _Ctx):
     if runs.empty or runs["n"].max() < MIN_ARTIST_RUN:
         return []
     r = runs.sort_values("n", ascending=False).iloc[0]
-    return [_fact("artist_run", "🎧", f"{r['artist']}만 연달아 {int(r['n'])}곡을 들은 적이 있어요 ({ko_date(r['day'])}).")]
+    return [_fact("artist_run", "🎧", f"{r['artist']}만 연달아 {int(r['n'])}곡을 들은 적이 있어요 ({ko_date(r['day'])}).", refs=[_ref("artist", r["artist"])])]
 
 
 def _album_binge(c: _Ctx):
@@ -253,7 +272,7 @@ def _album_binge(c: _Ctx):
     if len(runs) < MIN_ALBUM_BINGES:
         return []
     top = runs.groupby("key").agg(artist=("artist", "first"), album=("album", "first"), n=("n", "size")).sort_values(["n", "album"], ascending=[False, True]).iloc[0]
-    return [_fact("album_binge", "📀", f"앨범 하나를 이어서 통째로 듣는 정주행({MIN_ALBUM_RUN}곡 이상)이 {len(runs)}번 있었어요. 가장 자주 정주행한 앨범은 ‘{top['album']}’ — {top['artist']} ({int(top['n'])}번)이에요.")]
+    return [_fact("album_binge", "📀", f"앨범 하나를 이어서 통째로 듣는 정주행({MIN_ALBUM_RUN}곡 이상)이 {len(runs)}번 있었어요. 가장 자주 정주행한 앨범은 ‘{top['album']}’ — {top['artist']} ({int(top['n'])}번)이에요.", refs=[_ref("album", top["album"], artist=top["artist"]), _ref("artist", top["artist"])])]
 
 
 def _streak(c: _Ctx):
@@ -288,7 +307,7 @@ def _comeback(c: _Ctx):
     days = secs // 86400
     span = f"{days // 365}년" + (f" {days % 365 // 30}개월" if days % 365 // 30 else "")
     before = timeutil.from_uts(int(r["uts"]) - secs).strftime("%Y-%m-%d")
-    return [_fact("comeback", "↩️", f"{span} 만에 다시 들은 곡이 있어요: {c.row_text(r)} ({ko_date(before)} → {ko_date(r['day'])}).")]
+    return [_fact("comeback", "↩️", f"{span} 만에 다시 들은 곡이 있어요: {c.row_text(r)} ({ko_date(before)} → {ko_date(r['day'])}).", refs=_row_refs(r))]
 
 
 # --------------------------------------------------------------------------- 시간대
@@ -299,7 +318,7 @@ def _night_owl(c: _Ctx):
         return []
     top = n[n["artist"] != ""]["artist"].value_counts()
     extra = f" 그 시간대의 단골은 {top.index[0]} ({int(top.iloc[0])}회)예요." if len(top) else ""
-    return [_fact("night_owl", "🌙", f"새벽 3~5시에 들은 곡이 {len(n):,}개예요.{extra}")]
+    return [_fact("night_owl", "🌙", f"새벽 3~5시에 들은 곡이 {len(n):,}개예요.{extra}", refs=[_ref("artist", top.index[0])] if len(top) else None)]
 
 
 def _first_of_day(c: _Ctx):
@@ -307,7 +326,7 @@ def _first_of_day(c: _Ctx):
     first = first[first["artist"] != ""]["artist"].value_counts()
     if first.empty or first.iloc[0] < MIN_FIRST_OF_DAY:
         return []
-    return [_fact("first_of_day", "☀️", f"하루의 첫 곡을 가장 많이 맡은 아티스트는 {first.index[0]} ({int(first.iloc[0])}일)이에요.")]
+    return [_fact("first_of_day", "☀️", f"하루의 첫 곡을 가장 많이 맡은 아티스트는 {first.index[0]} ({int(first.iloc[0])}일)이에요.", refs=[_ref("artist", first.index[0])])]
 
 
 def _past_midnight(c: _Ctx):
@@ -351,7 +370,7 @@ def _new_artists(c: _Ctx):
     top = d[(d["month"] == month) & d["akey"].isin(new)]["artist"].value_counts()
     y, m = month.split("-")
     label = "이번 달" if month == c.today.strftime("%Y-%m") else f"{y}년 {int(m)}월"
-    return [_fact("new_artists", "🆕", f"{label}에 처음 들은 아티스트가 {len(new)}명이에요. 그중 가장 많이 들은 아티스트는 {top.index[0]} ({int(top.iloc[0])}회)예요.")]
+    return [_fact("new_artists", "🆕", f"{label}에 처음 들은 아티스트가 {len(new)}명이에요. 그중 가장 많이 들은 아티스트는 {top.index[0]} ({int(top.iloc[0])}회)예요.", refs=[_ref("artist", top.index[0])])]
 
 
 def _fast_fall(c: _Ctx):
@@ -369,7 +388,7 @@ def _fast_fall(c: _Ctx):
     if near.empty or near.iloc[0]["n"] < MIN_FAST_FALL:
         return []
     r = near.iloc[0]
-    return [_fact("fast_fall", "💘", f"처음 들은 뒤 일주일 만에 {int(r['n'])}번이나 들은 아티스트는 {r['artist']} (첫 재생 {ko_date(r['day'])})이에요.")]
+    return [_fact("fast_fall", "💘", f"처음 들은 뒤 일주일 만에 {int(r['n'])}번이나 들은 아티스트는 {r['artist']} (첫 재생 {ko_date(r['day'])})이에요.", refs=[_ref("artist", r["artist"])])]
 
 
 GENERATORS = [

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 import { Num } from "./motion";
+import { useDetail } from "./detail";
 
 // 요약 구역의 "청취 스타일": 위쪽에서 고른 기간(전체·연·월·직접 입력)을 규칙으로 요약한다 (AI 없음, 곡의 템포 같은 소리 분석도 없음).
 // 판정과 기준값은 서버(analysis/period_report.py)에 있고, 여기서는 받은 값을 보여 주기만 한다.
@@ -20,6 +21,7 @@ const dayKo = (iso: string) => `${Number(iso.slice(5, 7))}월 ${Number(iso.slice
 
 export function StyleCard({ query, rangeLabel }: { query: (extra?: Record<string, string | number>) => string; rangeLabel: string }) {
   const [data, setData] = useState<Style | null>(null);
+  const openDetail = useDetail();
   const qs = query();
 
   useEffect(() => {
@@ -36,10 +38,15 @@ export function StyleCard({ query, rangeLabel }: { query: (extra?: Record<string
   if (!data) return null;
   const t = data.taste;
   const d = data.discoveries;
-  const facts: { label: string; value: React.ReactNode; sub?: string }[] = [];
+  const facts: { label: string; value: React.ReactNode; sub?: React.ReactNode }[] = [];
   if (data.streak.days >= 2 && data.streak.start && data.streak.end) facts.push({ label: "가장 긴 연속 청취", value: <><Num value={data.streak.days} />일</>, sub: `${dayKo(data.streak.start)} ~ ${dayKo(data.streak.end)}` });
   facts.push({ label: "들은 날", value: <><Num value={data.active_days} /> / {data.days}일</> });
-  if (d && d.artists > 0) facts.push({ label: "처음 만난 아티스트", value: <><Num value={d.artists} />명</>, sub: d.top.slice(0, 3).map((a) => a.name).join(" · ") });
+  if (d && d.artists > 0) facts.push({ label: "처음 만난 아티스트", value: <><Num value={d.artists} />명</>, sub: d.top.slice(0, 3).map((a, i) => (
+    <span key={a.name}>
+      {i > 0 && " · "}
+      <span role="button" tabIndex={0} title="아티스트 상세 보기" onClick={() => openDetail({ kind: "artist", name: a.name })} onKeyDown={(e) => e.key === "Enter" && openDetail({ kind: "artist", name: a.name })} style={{ cursor: "pointer", textDecoration: "underline dotted", textUnderlineOffset: 3 }}>{a.name}</span>
+    </span>
+  )) });
   if (d && d.tracks > 0) facts.push({ label: "처음 들은 곡", value: <><Num value={d.tracks} />곡</> });
 
   return (

@@ -2,7 +2,9 @@ import { clearCoverMemo } from "./Cover";
 import { useEffect, useState, useCallback, useRef, type CSSProperties } from "react";
 import { BASE_URL } from "./config";
 import { monthKey, useTimeZone } from "./tz";
-import { Library, type LibraryRequest, type LibraryTarget, type SortMode } from "./Library";
+import { Library, type LibraryRequest, type SortMode } from "./Library";
+import { DetailProvider, useDetailState } from "./detail";
+import { DetailDrawer } from "./DetailDrawer";
 import { ShareButton, ShareProvider } from "./Share";
 import { CatStat, OverviewCards } from "./OverviewCards";
 import { DecadeCard } from "./DecadeCard";
@@ -707,12 +709,11 @@ const handleCopyPrompt = () => {
 
   const [discoverySummary, setDiscoverySummary] = useState<DiscoverySummary | null>(null);
   const [discoveryCat, setDiscoveryCat] = useState<Cat>("track");
-  // Music·Discovery 에서 항목을 누르면 Library 탭의 상세 페이지로 이동한다
+  // 곡·앨범·아티스트 상세는 오른쪽 서랍으로 연다 (보던 자리에서 스크롤하지 않는다). 열린 대상은 주소 해시에 담긴다.
+  const detail = useDetailState();
+  const openDetail = detail.open;
+  // 목록 요청: 음악 구역의 Library 를 정렬을 정해 연다
   const [libraryRequest, setLibraryRequest] = useState<LibraryRequest | null>(null);
-  const openInLibrary = (target: LibraryTarget) => {
-    setLibraryRequest({ id: Date.now(), target });
-    goTo("music", "library");
-  };
   const openListInLibrary = (category: Cat, sort: SortMode) => {
     setLibraryRequest({ id: Date.now(), list: { category, sort } });
     goTo("music", "library");
@@ -1257,6 +1258,7 @@ const handleCopyPrompt = () => {
 
   return (
     <ShareProvider>
+    <DetailProvider value={openDetail}>
     <div>
       {/* 상단 바: 로고 · 검색 · 새로고침 / 구역 이동 버튼 · 기간 */}
       <header className="aym-top">
@@ -1267,7 +1269,7 @@ const handleCopyPrompt = () => {
             {updateInfo?.local_version && <small>v{updateInfo.local_version}</small>}
           </h1>
           <div className="aym-grow" />
-          <SearchBox query={buildQuery} rangeLabel={dateRange.label} onPick={openInLibrary} />
+          <SearchBox query={buildQuery} rangeLabel={dateRange.label} onPick={openDetail} />
           <button onClick={handleRefresh} disabled={refreshing} className="aym-icon-btn" title="최신 스크롭 불러오기" aria-label="최신 스크롭 불러오기">
             <span aria-hidden style={{ display: "inline-block", animation: refreshing ? "aym-spin 1s linear infinite" : undefined }}>↻</span>
           </button>
@@ -1356,12 +1358,12 @@ const handleCopyPrompt = () => {
 
             <Milestones />
 
-            <TopCards query={buildQuery} total={stats.total_scrobbles} onOpen={openInLibrary} onMore={openListInLibrary} />
+            <TopCards query={buildQuery} total={stats.total_scrobbles} onOpen={openDetail} onMore={openListInLibrary} />
 
             <StyleCard query={buildQuery} rangeLabel={dateRange.label} />
 
             <FunFactCard />
-            <RecommendCard onOpen={openInLibrary} />
+            <RecommendCard onOpen={openDetail} />
 
             <div className="aym-h3">
               <h3>청취 활동 히트맵</h3>
@@ -1516,9 +1518,9 @@ const handleCopyPrompt = () => {
               <h3>최근 발견한 {discoveryCat === "track" ? "곡" : discoveryCat === "artist" ? "아티스트" : "앨범"}</h3>
               <button onClick={() => openListInLibrary(discoveryCat, "first")}>전체 보기 (음악 · 처음 들은 순) →</button>
             </div>
-            <DiscoveryList cat={discoveryCat} query={buildQuery} onOpen={openInLibrary} limit={5} />
+            <DiscoveryList cat={discoveryCat} query={buildQuery} onOpen={openDetail} limit={5} />
 
-            <ComebackList cat={discoveryCat} onOpen={openInLibrary} />
+            <ComebackList cat={discoveryCat} onOpen={openDetail} />
           </>
         )}
       </section>
@@ -1652,7 +1654,7 @@ const handleCopyPrompt = () => {
                 kind="artist"
                 item={{ name: a.artist, artist: null, count: a.play_count }}
                 max={artistTags[0]?.play_count ?? 1}
-                onOpen={() => openInLibrary({ kind: "artist", name: a.artist })}
+                onOpen={() => openDetail({ kind: "artist", name: a.artist })}
                 extra={
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
                     {a.tags.length === 0 ? (
@@ -1917,7 +1919,9 @@ const handleCopyPrompt = () => {
           onClose={() => setSelectedDay(null)}
         />
       )}
+      <DetailDrawer target={detail.target} depth={detail.depth} query={buildQuery} onOpen={openDetail} onBack={detail.back} onClose={detail.close} />
     </div>
+    </DetailProvider>
     </ShareProvider>
   );
 }

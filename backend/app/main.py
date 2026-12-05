@@ -1742,7 +1742,7 @@ def ai_prompt(start: str | None = None, end: str | None = None):
 
     if len(df) == 0:
         return {"error": "선택한 기간에 기록이 없어서 프롬프트를 만들 수 없어요."}      # 예전에는 빈 데이터에서 서버 오류(500)가 났다
-    prompt_text = build_ai_prompt(df)
+    prompt_text = build_ai_prompt(df, history=get_filtered_df(None, None), year_lookup=_year_lookup)   # 처음 들은 것·이미 아는 아티스트는 전체 기록으로 판단
     return {"prompt": prompt_text}
 
 

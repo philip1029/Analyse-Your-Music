@@ -13,7 +13,7 @@ import pandas as pd
 from app import timeutil
 
 from app.analysis import taste
-from app.analysis.ai_prompt import _sparkline, _table
+from app.analysis.ai_prompt import DATA_INTRO, _sparkline, _table
 from app.analysis.keys import name_key, resolve_all
 from app.analysis.library import rank_info, select_rows
 from app.analysis.listening_time import attach_durations, fmt_hm
@@ -100,7 +100,7 @@ def export_csv(df: pd.DataFrame, items: list[dict]) -> str:
 
 
 def _tags(artist: str) -> list[str]:
-    """캐시에 있는 Last.fm 태그 상위 5개 (없으면 빈 목록)."""
+    """캐시에 있는 아티스트 장르 태그 상위 5개 (없으면 빈 목록)."""
     path = taste.CACHE_DIR / f"{taste._slugify(taste.resolve_artist_name(artist))}.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -151,7 +151,7 @@ def build_selection_prompt(df: pd.DataFrame, items: list[dict]) -> dict:
     share = len(union) / len(df) * 100
 
     lines = [
-        "당신은 음악 청취 데이터를 분석하는 전문가입니다. 아래는 제 Last.fm 청취 기록 중 제가 고른 아티스트·앨범만 뽑아 정리한 수치 데이터입니다 "
+        f"당신은 음악 청취 데이터를 분석하는 전문가입니다. 아래는 제 {DATA_INTRO} 중 제가 고른 아티스트·앨범만 뽑아 정리한 수치 데이터입니다 "
         "(해석은 최소화하고 계산된 수치/표 위주입니다). 이 데이터를 바탕으로 분석해 주세요.\n",
         "## 1. 선택 개요",
         f"- 선택한 항목: {len(items)}개 ({', '.join(label(i) for i in items)})",
@@ -195,7 +195,7 @@ def build_selection_prompt(df: pd.DataFrame, items: list[dict]) -> dict:
         if it["kind"] == "artist":
             tags = _tags(it["name"])
             if tags:
-                lines.append(f"- 태그(Last.fm 캐시): {', '.join(tags)}")
+                lines.append(f"- 장르 태그: {', '.join(tags)}")
             albums = _top(rows, "album", 5)
             if albums:
                 lines += ["- 많이 들은 앨범: " + ", ".join(f"{n}({c})" for n, c in albums)]

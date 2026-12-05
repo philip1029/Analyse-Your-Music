@@ -8,15 +8,15 @@
 import pandas as pd
 from app import timeutil
 
-from app.analysis.ai_prompt import _sparkline, _table, analysis_request
+from app.analysis.ai_prompt import (  # noqa: F401  (DAYPARTS·WEEKDAYS 는 period_report 가 여기서 가져다 쓴다)
+    DAYPARTS, NO_TAGS, TAG_BASIS, WEEKDAYS, _sparkline, _table, analysis_request, known_artists_block, source_note,
+)
 from app.analysis.diversity import compute_diversity
 from app.analysis.library import ranked_page
 from app.analysis.listening_time import attach_durations, coverage, fmt_hm, total_seconds
 from app.analysis.taste import compute_tag_distribution, load_artist_tags
 from app.analysis.trends import classify_region
 
-WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"]
-DAYPARTS = [("새벽 (0~6시)", 0, 6), ("오전 (6~12시)", 6, 12), ("오후 (12~18시)", 12, 18), ("저녁·밤 (18~24시)", 18, 24)]
 SESSION_GAP = pd.Timedelta(minutes=30)
 EARLY_LONG_SESSION_HOURS = 3
 
@@ -231,8 +231,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
     ]
     lines.append(_table(["항목", unit_cap, prev_label, "증감"], rows))
     empty_artist = int((cur["artist"] == "").sum())
-    src = cur["source"].value_counts().to_dict() if "source" in cur else {}
-    note = f"- 기록 출처: Apple 재생 로그(A) {src.get('A', 0)}행 / Last.fm(L) {src.get('L', 0)}행"
+    note = f"- {source_note(cur)}"
     if empty_artist:
         note += f" · 아티스트가 비어 있는 {empty_artist}행은 아티스트 통계에서 제외됨"
     lines.append(note)
@@ -402,7 +401,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
     lines.append("## 6. 장르 · 언어권 · 집중도")
     cur_tags, cur_dist = _tag_shares(cur)
     prev_tags, _ = _tag_shares(prev)
-    lines.append(f"### 장르/태그 비중 (Last.fm 태그 기준, {cur_dist['covered_artists']}/{cur_dist['total_artists']} 아티스트 반영)")
+    lines.append(f"### 장르/태그 비중 ({TAG_BASIS}, {cur_dist['covered_artists']}/{cur_dist['total_artists']} 아티스트 반영)")
     if cur_tags:
         trows = [[t, f"{v:.1f}%", f"{prev_tags.get(t, 0):.1f}%" if prev_tags else "-", f"{v - prev_tags.get(t, 0):+.1f}%p" if prev_tags else "-"]  # noqa: E501
                  for t, v in sorted(cur_tags.items(), key=lambda kv: -kv[1])[:8]]
@@ -412,7 +411,7 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
             lines.append(f"- 비중이 가장 늘어난 태그: " + ", ".join(f"{t}({d:+.1f}%p)" for t, d in gain[:3]))
             lines.append(f"- 비중이 가장 줄어든 태그: " + ", ".join(f"{t}({d:+.1f}%p)" for t, d in gain[-3:][::-1]))
     else:
-        lines.append("(태그 캐시 없음 — Taste 탭에서 아티스트 태그를 먼저 조회해야 이 항목이 채워집니다.)")
+        lines.append(NO_TAGS)
     lines.append("")
 
     tag_cache: dict = {}
@@ -446,7 +445,8 @@ def build_period_prompt(df_all: pd.DataFrame, period: str, anchor: str | None = 
     lines.append(_table(["트랙", "재생 횟수"], [[n, int(c)] for n, c in rep.head(8).items()]))
     lines.append("")
 
-    # 분석 요청 (원칙 + A~E 구조는 기간 전체 프롬프트와 같다)
+    # 분석 요청 (원칙 + A~E 구조는 기간 전체 프롬프트와 같다). 추천에서 뺄 아티스트는 전체 기록 기준
+    lines.extend(known_artists_block(df))
     lines.extend(analysis_request(period, label, prev_label))
 
     return {

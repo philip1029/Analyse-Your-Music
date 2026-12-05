@@ -1,6 +1,7 @@
 """시간대 설정 도입 전후로 서울 기준 결과가 하나도 바뀌지 않는지 보는 회귀 안전망 (handoff 작업 3).
 tests/tz_harness.py 가 합성 청취 기록으로 API·분석 함수 100여 개를 불러 결과 해시를 모은다. 고정값 tests/golden/tz_seoul.json 은
-시간대 설정을 넣기 *전* 코드(서울 고정)에서 뽑은 것이다 (단 "facts" 한 줄은 2026-12-03 Did you know 3종 제거 때 의도적으로 다시 뽑았고, 2026-12-05 Did you know 사실에 눌러 열 이름 목록(refs)을 *추가*하며 다시 뽑았다: refs 를 빼면 해시가 이전과 같다. 나머지 114개는 그대로다). 2026-12-05 상세(/api/library/*)에 by_year·peak_day·comeback·weekday·hours·sources·tags·year·full_listens 등 필드를 *추가*하며 lib-artist/album/track 10개를 다시 뽑았다: 추가한 필드를 빼면 해시가 이전과 같다. 하니스는 PYTHONHASHSEED=0 인 별도 프로세스로 돈다
+시간대 설정을 넣기 *전* 코드(서울 고정)에서 뽑은 것이다 (단 "facts" 한 줄은 2026-12-03 Did you know 3종 제거 때 의도적으로 다시 뽑았고, 2026-12-05 Did you know 사실에 눌러 열 이름 목록(refs)을 *추가*하며 다시 뽑았다: refs 를 빼면 해시가 이전과 같다. 나머지 114개는 그대로다). 2026-12-05 상세(/api/library/*)에 by_year·peak_day·comeback·weekday·hours·sources·tags·year·full_listens 등 필드를 *추가*하며 lib-artist/album/track 10개를 다시 뽑았다: 추가한 필드를 빼면 해시가 이전과 같다. 2026-12-06 AI 프롬프트 개편(옛 Last.fm 표기 정리, 데이터 신뢰도·발매 연대·이미 들어 본 아티스트 목록 추가,
+순위 표 합치기, 짧은 기간의 5·6절 생략)으로 aiprompt[*]·period[*]·selection-prompt 11개를 다시 뽑았다: 프롬프트 글이 바뀐 것이고 다른 104개는 그대로다. 하니스는 PYTHONHASHSEED=0 인 별도 프로세스로 돈다
 (AI 프롬프트의 동점 순서가 해시 시드에 따라 달라지기 때문). 실행:
     python3 -m unittest discover -s tests -v
 """

@@ -95,6 +95,7 @@ def collect() -> dict[str, str]:
             years=album_years.AlbumYearLookup(root / "album_years.json", root / "album_years.txt"), today=lambda: TODAY)
         patches = [
             mock.patch.object(detail_extra, "_default", meta),
+            mock.patch.object(main, "_year_lookup", meta.years),          # AI 프롬프트 8절(발매 연대)도 실제 data 폴더 대신 빈 연도 캐시
             mock.patch.object(main, "DATA_DIR", root),
             mock.patch.object(data_file, "_setting", return_value=None),
             mock.patch.object(main, "lastfm_username", return_value="tester"),

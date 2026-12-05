@@ -175,6 +175,12 @@ def key_series(df: pd.DataFrame, column: str) -> pd.Series:
     return resolve_all(df, column)[0]
 
 
+def unique_artists(df: pd.DataFrame) -> int:
+    """고유 아티스트 수. 아티스트가 빈 기록(Apple 에서 못 찾은 곡 등)은 아티스트 한 명으로 세지 않는다 (요약 카드와 같은 기준)."""
+    a = df["artist"].fillna("").astype(str)
+    return int(a[a != ""].nunique())
+
+
 def unique_count(df: pd.DataFrame, column: str) -> int:
     keys = key_series(df, column)
     return int(keys[keys != ""].nunique())

@@ -1,7 +1,7 @@
 import pandas as pd
 from app import timeutil
 from app.analysis.diversity import compute_diversity
-from app.analysis.keys import key_series, unique_count
+from app.analysis.keys import key_series, unique_artists as unique_artists_count, unique_count
 from app.analysis.library import ranked_page
 from app.analysis.listening_time import fmt_hm, time_summary
 from app.analysis.discovery import compute_discovery, get_discovery_timeline
@@ -47,7 +47,7 @@ def build_ai_prompt(df: pd.DataFrame) -> str:
     df["datetime_kst"] = df["datetime_utc"].dt.tz_convert(timeutil.tz_name())
 
     total_scrobbles = len(df)
-    unique_artists = df["artist"].nunique()
+    unique_artists = unique_artists_count(df)
     unique_tracks = unique_count(df, "track")
     unique_albums = unique_count(df, "album")
     first_date = df["datetime_kst"].min().strftime("%Y-%m-%d")

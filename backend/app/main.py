@@ -28,7 +28,7 @@ from app.lastfm.track_preview import get_track_preview
 from app.lastfm.durations import norm
 from app.analysis.validation import validate_csv
 from app.analysis.filters import filter_by_date_range
-from app.analysis.keys import unique_count, resolve_all
+from app.analysis.keys import unique_artists, unique_count, resolve_all
 from app.analysis.library import ranked_page, artist_detail, album_detail, track_detail, durations
 from app.analysis.search import search_library
 from app.analysis.artist_fill import apply_assignments, missing_groups
@@ -242,7 +242,7 @@ def stats(start: str | None = None, end: str | None = None):
     return {
         "total_scrobbles": len(df),
         "unique_tracks": unique_count(df, "track"),
-        "unique_artists": df["artist"].nunique(),
+        "unique_artists": unique_artists(df),
         "unique_albums": unique_count(df, "album"),
         "first_scrobble": df["utc_time"].min(),
         "last_scrobble": df["utc_time"].max(),
@@ -1727,7 +1727,7 @@ def listening_day(date: str, start: str | None = None, end: str | None = None):
     return {
         "date": date,
         "total_plays": len(day_df),
-        "unique_artists": int(day_df["artist"].nunique()) if len(day_df) else 0,
+        "unique_artists": unique_artists(day_df) if len(day_df) else 0,
         "unique_tracks": unique_count(day_df, "track") if len(day_df) else 0,
         "top_artists": [{"name": name, "count": int(count)} for name, count in artist_counts.head(5).items()],
         "tracks": tracks,

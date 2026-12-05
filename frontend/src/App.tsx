@@ -9,8 +9,6 @@ import { ShareButton, ShareProvider } from "./Share";
 import { CatStat, OverviewCards } from "./OverviewCards";
 import { DecadeCard } from "./DecadeCard";
 import { TopCards } from "./TopCards";
-import { Milestones } from "./Milestones";
-import { ComebackList } from "./Comeback";
 import { ReplayButton } from "./ReplayStory";
 import { FunFactCard } from "./FunFactCard";
 import { RecommendCard } from "./RecommendCard";
@@ -1389,8 +1387,6 @@ function App() {
               isAllTime={!dateRange.start && !dateRange.end}
             />
 
-            <Milestones />
-
             <TopCards query={buildQuery} total={stats.total_scrobbles} onOpen={openDetail} onMore={openListInLibrary} />
 
             <StyleCard query={buildQuery} rangeLabel={dateRange.label} />
@@ -1486,7 +1482,7 @@ function App() {
         )}
       </section>
 
-      {/* ───────── 03 음악 ───────── 연대별 · Top 10 · 순위 목록 · 상세 (정렬: 많이/오래/꾸준히/몰아/처음 들은 순) */}
+      {/* ───────── 03 음악 ───────── 연대별 · 종류별 순위 목록 · 상세 (정렬: 많이/오래/꾸준히/몰아/처음 들은 순) */}
       <section id="music" className="aym-sec" style={musicReached ? undefined : { minHeight: 700 }}>
         <Eyebrow id="music" />
         {musicReached && (
@@ -1552,8 +1548,6 @@ function App() {
               <button onClick={() => openListInLibrary(discoveryCat, "first")}>전체 보기 (음악 · 처음 들은 순) →</button>
             </div>
             <DiscoveryList cat={discoveryCat} query={buildQuery} onOpen={openDetail} limit={5} />
-
-            <ComebackList cat={discoveryCat} onOpen={openDetail} />
           </>
         )}
       </section>

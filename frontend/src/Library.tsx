@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BASE_URL } from "./config";
 import { RankRow } from "./RankRow";
 import { fmtHM } from "./format";
-import { ConsistencyLine, Sparkline, type ConsistencyResult, type TopItem } from "./Consistency";
+import { Sparkline, type ConsistencyResult } from "./Consistency";
 import { DiscoveryList } from "./DiscoveryList";
 import { Num, Skeleton } from "./motion";
 import { ShareButton } from "./Share";
 import { FavoritesView } from "./Favorites";
 import { CAT } from "./theme";
-import { LinkButton, PAGE, PREVIEW, bigNumber, itemTarget, label, type Category, type Item } from "./DetailViews";
+import { PAGE, bigNumber, itemTarget, label, type Category, type Item } from "./DetailViews";
 import { useDetail, type DetailTarget } from "./detail";
 
-// Last.fm 라이브러리처럼: 순위 목록(막대). 항목을 누르면 아티스트 / 앨범 / 곡 상세가 오른쪽 서랍(DetailDrawer)으로 열린다.
+// Last.fm 라이브러리처럼: 종류별(아티스트·앨범·곡) 순위 목록(막대). 항목을 누르면 아티스트 / 앨범 / 곡 상세가 오른쪽 서랍(DetailDrawer)으로 열린다.
 
 type ListResult = { category: Category; total: number; total_plays: number; offset: number; items: Item[] };
 
@@ -27,7 +27,6 @@ const SORTS: { id: SortMode; label: string; hint?: string }[] = [
 ];
 
 type View =
-  | { type: "top" }
   | { type: "list"; category: Category }
   | { type: "favorites" };
 
@@ -43,8 +42,8 @@ export type LibraryRequest = { id: number; list?: { category: Category; sort: So
 
 export function Library({ query, request }: { query: (extra?: Record<string, string | number>) => string; request?: LibraryRequest | null }) {
   const openDetail = useDetail();
-  const [view, setView] = useState<View>({ type: "top" });
-  const [sort, setSort] = useState<SortMode>("plays");          // 목록·Top 10 정렬 기준
+  const [view, setView] = useState<View>({ type: "list", category: "artist" });   // 음악 구역은 종류별 순위로 바로 시작한다
+  const [sort, setSort] = useState<SortMode>("plays");          // 목록 정렬 기준
   const [minPlays, setMinPlays] = useState(20);                   // 꾸준함/몰림 순위의 후보 기준
   const [minMonths, setMinMonths] = useState(12);
 
@@ -59,7 +58,7 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
   const openItem = (kind: Category, it: Item) => openDetail(itemTarget(kind, it));
 
   const CAT_LABEL: Record<Category, string> = { artist: "아티스트", album: "앨범", track: "트랙" };
-  const showSortBar = view.type === "top" || view.type === "list";
+  const showSortBar = view.type === "list";
   const sortInfo = SORTS.find((x) => x.id === sort);
 
   return (
@@ -72,7 +71,6 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
       {/* 보기 전환: 하나의 알약 묶음 (기록 정리 도구는 데이터 구역의 "기록 정리" 탭에 있다) */}
       <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.9rem" }}>
         <div className="aym-seg scroll" role="group" aria-label="보기">
-          <button aria-pressed={view.type === "top"} onClick={() => setView({ type: "top" })}>Top 10</button>
           {(["artist", "album", "track"] as Category[]).map((c) => (
             <button key={c} aria-pressed={view.type === "list" && view.category === c} onClick={() => setView({ type: "list", category: c })}>
               <i aria-hidden style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: CAT[c].main, marginRight: 7 }} />
@@ -91,7 +89,7 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
                 <button key={o.id} aria-pressed={sort === o.id} onClick={() => setSort(o.id)}>{o.label}</button>
               ))}
             </div>
-            {view.type === "list" && (sort === "plays" || sort === "time") && (
+            {(sort === "plays" || sort === "time") && (
               <span style={{ marginLeft: "auto" }}>
                 <ShareButton spec={{ kind: "period", card: "top", period: "all", cat: view.category, metric: sort }} label="🖼 Top 이미지" />
               </span>
@@ -115,18 +113,6 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
         </div>
       )}
 
-      {view.type === "top" && (
-        <TopView
-          key={`${sort}|${minPlays}|${minMonths}`}
-          sort={sort}
-          minPlays={minPlays}
-          minMonths={minMonths}
-          query={query}
-          onOpen={openItem}
-          onTarget={openDetail}
-          onAll={(c) => setView({ type: "list", category: c })}
-        />
-      )}
       {view.type === "list" && (
         <ListView
           key={`${view.category}|${sort}|${minPlays}|${minMonths}`}
@@ -147,14 +133,14 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
 
 type RankedRow = { key: string; item: Item; barFraction?: number; barText?: string; extra?: ReactNode };
 
-// 정렬 기준에 따라 알맞은 API 에서 순위 줄을 가져온다. paged: 전체 목록(50개씩 더 보기) / 아니면 Top 10 요약(꾸준함 그래프 포함)
-function useRanked(category: Category, sort: SortMode, minPlays: number, minMonths: number, query: (e?: Record<string, string | number>) => string, paged: boolean) {
+// 정렬 기준에 따라 알맞은 API 에서 순위 줄을 가져온다 (50개씩 더 보기)
+function useRanked(category: Category, sort: SortMode, minPlays: number, minMonths: number, query: (e?: Record<string, string | number>) => string) {
   const [rows, setRows] = useState<RankedRow[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const size = paged ? PAGE : PREVIEW;
+  const size = PAGE;
 
   const load = useCallback(
     (offset: number) => {
@@ -191,7 +177,7 @@ function useRanked(category: Category, sort: SortMode, minPlays: number, minMont
           })
           .catch(fail)
           .finally(done);
-      } else if (paged) {
+      } else {
         fetch(`${BASE_URL}/api/library/list${query({ category, offset, limit: size, metric: sort })}`)
           .then((r) => r.json())
           .then((d: ListResult & { error?: string }) => {
@@ -210,30 +196,9 @@ function useRanked(category: Category, sort: SortMode, minPlays: number, minMont
           })
           .catch(fail)
           .finally(done);
-      } else {
-        // Top 10 요약: 항목마다 월별 재생 그래프(꾸준함)를 함께 보여 준다
-        fetch(`${BASE_URL}/api/music/top${query({ category, limit: size, metric: sort })}`)
-          .then((r) => r.json())
-          .then((d: { error?: string; months: string[]; results: TopItem[] }) => {
-            if (d.error) return setError(d.error);
-            const byTime = sort === "time";
-            const max = (byTime ? d.results[0]?.seconds : d.results[0]?.count) ?? 1;
-            setTotal(d.results.length);
-            merge(
-              d.results.map((it) => ({
-                key: `${it.artist}|${it.name}`,
-                item: it,
-                barFraction: byTime ? (it.seconds ?? 0) / Math.max(1, max) : undefined,
-                barText: byTime ? fmtHM(it.seconds ?? 0) : undefined,
-                extra: <ConsistencyLine c={it.consistency} months={d.months} plays={byTime ? it.count : undefined} />,
-              }))
-            );
-          })
-          .catch(fail)
-          .finally(done);
       }
     },
-    [category, sort, minPlays, minMonths, query, paged, size]
+    [category, sort, minPlays, minMonths, query, size]
   );
 
   useEffect(() => {
@@ -279,7 +244,7 @@ function ListView({
 }
 
 function ListBody({ category, sort, minPlays, minMonths, query, onOpen, noun }: { category: Category; sort: SortMode; minPlays: number; minMonths: number; query: (e?: Record<string, string | number>) => string; onOpen: (i: Item) => void; noun: string }) {
-  const { rows, total, loading, error, note, load } = useRanked(category, sort, minPlays, minMonths, query, true);
+  const { rows, total, loading, error, note, load } = useRanked(category, sort, minPlays, minMonths, query);
   const filtered = sort === "even" || sort === "biased";
   return (
     <>
@@ -300,57 +265,3 @@ function ListBody({ category, sort, minPlays, minMonths, query, onOpen, noun }: 
     </>
   );
 }
-
-// 기본 화면: 아티스트·곡·앨범 Top 10 (정렬 기준은 위 버튼). 각 구역의 "전체 보기"로 전체 목록으로 간다.
-function TopView({
-  sort,
-  minPlays,
-  minMonths,
-  query,
-  onOpen,
-  onTarget,
-  onAll,
-}: {
-  sort: SortMode;
-  minPlays: number;
-  minMonths: number;
-  query: (e?: Record<string, string | number>) => string;
-  onOpen: (k: Category, i: Item) => void;
-  onTarget: (t: LibraryTarget) => void;
-  onAll: (c: Category) => void;
-}) {
-  return (
-    <>
-      {([
-        ["artist", "Artists"],
-        ["track", "Tracks"],
-        ["album", "Albums"],
-      ] as [Category, string][]).map(([kind, title]) => (
-        <section key={kind} style={{ marginTop: "1.5rem" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginBottom: "0.4rem" }}>
-            <h3 style={{ fontWeight: 400, margin: "0.6rem 0", borderLeft: `4px solid ${CAT[kind].main}`, paddingLeft: "0.6rem" }}>{title}</h3>
-            <span style={{ display: "flex", alignItems: "center", gap: "0.8rem" }}>
-              {(sort === "plays" || sort === "time") && <ShareButton spec={{ kind: "period", card: "top", period: "all", cat: kind, metric: sort }} />}
-              <LinkButton onClick={() => onAll(kind)}>전체 보기 →</LinkButton>
-            </span>
-          </div>
-          <TopSection category={kind} sort={sort} minPlays={minPlays} minMonths={minMonths} query={query} onOpen={(it) => onOpen(kind, it)} onTarget={onTarget} />
-        </section>
-      ))}
-    </>
-  );
-}
-
-function TopSection({ category, sort, minPlays, minMonths, query, onOpen, onTarget }: { category: Category; sort: SortMode; minPlays: number; minMonths: number; query: (e?: Record<string, string | number>) => string; onOpen: (i: Item) => void; onTarget: (t: LibraryTarget) => void }) {
-  if (sort === "first") return <DiscoveryList cat={category} query={query} onOpen={onTarget} limit={10} />;
-  return <TopRows category={category} sort={sort} minPlays={minPlays} minMonths={minMonths} query={query} onOpen={onOpen} />;
-}
-
-function TopRows({ category, sort, minPlays, minMonths, query, onOpen }: { category: Category; sort: SortMode; minPlays: number; minMonths: number; query: (e?: Record<string, string | number>) => string; onOpen: (i: Item) => void }) {
-  const { rows, total, error } = useRanked(category, sort, minPlays, minMonths, query, false);
-  if (error) return <p style={{ color: "#d66" }}>{error}</p>;
-  if (total === null) return <Skeleton lines={4} height={44} />;
-  if (rows.length === 0) return <p style={{ color: "#888" }}>조건에 맞는 항목이 없습니다. 최소 재생·기간을 낮춰 보세요.</p>;
-  return <RankRows rows={rows} category={category} onOpen={onOpen} />;
-}
-

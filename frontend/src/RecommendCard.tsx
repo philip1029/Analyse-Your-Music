@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 import { Cover } from "./Cover";
+import { ComebackList } from "./Comeback";
 import type { LibraryTarget } from "./Library";
+import { CAT, type Cat } from "./theme";
 
 // Overview 의 "오늘의 추천 앨범": 서버가 규칙으로 고른 앨범을 세 가지 기준(다시 들어볼 / 한 번만 들은 / 도전)으로 보여 준다.
-// 날짜가 같으면 같은 추천이고, "다시 뽑기"는 salt 를 올려 다른 후보를 받는다. 누르면 Library 의 앨범 페이지로 간다.
+// 날짜가 같으면 같은 추천이고, "다시 뽑기"는 salt 를 올려 다른 후보를 받는다. 누르면 앨범 상세 서랍이 열린다.
+// 아래 "다시 들을 만한 것 더 보기"를 펴면 한동안 안 들은 단골 아티스트·앨범·곡 목록(ComebackList)이 나온다 (예전 발견 구역에서 합쳤다).
 
 type Pick = { name: string; artist: string | null; plays: number; days: number; tracks: number; first_played: string; last_played: string; days_since: number; reason: string };
 type Category = { id: string; label: string; hint: string; total: number; picks: Pick[] };
@@ -16,6 +19,8 @@ export function RecommendCard({ onOpen }: { onOpen: (t: LibraryTarget) => void }
   const [salt, setSalt] = useState(0);
   const [data, setData] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [moreCat, setMoreCat] = useState<Cat>("album");
 
   useEffect(() => {
     let cancelled = false;
@@ -74,6 +79,24 @@ export function RecommendCard({ onOpen }: { onOpen: (t: LibraryTarget) => void }
               ))}
             </section>
           ))}
+      </div>
+
+      <div style={{ borderTop: "1px solid rgba(128,128,128,0.25)", marginTop: "0.9rem", paddingTop: "0.6rem" }}>
+        <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} style={{ background: "transparent", padding: "0.2rem 0.4rem", fontSize: "0.85rem", color: "var(--text-2)" }}>
+          다시 들을 만한 것 더 보기 {more ? "▴" : "▾"}
+        </button>
+        {more && (
+          <div style={{ marginTop: "0.6rem" }}>
+            <div className="aym-seg sm" role="group" aria-label="다시 들을 만한 것 종류">
+              {(["album", "artist", "track"] as Cat[]).map((c) => (
+                <button key={c} aria-pressed={moreCat === c} onClick={() => setMoreCat(c)}>
+                  {CAT[c].label}
+                </button>
+              ))}
+            </div>
+            <ComebackList cat={moreCat} onOpen={onOpen} />
+          </div>
+        )}
       </div>
     </div>
   );

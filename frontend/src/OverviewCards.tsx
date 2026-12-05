@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 import { fmtHM, longDate } from "./format";
 import { Num, Skeleton, stagger } from "./motion";
+import { Milestones } from "./Milestones";
 import { CAT, MUTED, SCROBBLE_COLOR } from "./theme";
 
 // 요약 구역 맨 위: 문장 해설(리플레이식) → 핵심 수치 칩 → 증감 칩이 있는 통계 타일 4개.
@@ -148,6 +149,9 @@ export function OverviewCards({
           </p>
         </>
       )}
+
+      {/* 다음 이정표: 숫자 카드 아래 작은 글씨 한 줄 (예전의 별도 "다음 이정표" 카드를 흡수) */}
+      <Milestones />
     </>
   );
 }

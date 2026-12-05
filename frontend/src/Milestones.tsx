@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 import { shiftDay, todayStr, useTimeZone } from "./tz";
-import { Reveal, Num } from "./motion";
 import { CAT, SCROBBLE_COLOR } from "./theme";
 import { etaDate, nextMilestone, untilText, ymd, type Milestone } from "./milestoneRules";
 
-// 요약 구역의 "다음 이정표": 스크로블·청취 시간·아티스트 수가 다음 "딱 떨어지는" 숫자(5,000 · 10,000 · 50,000 …)까지 얼마나 남았고,
+// 요약 구역 숫자 카드 아래의 "다음 이정표" 한 줄 (OverviewCards 가 그린다): 스크로블·청취 시간·아티스트 수가 다음 "딱 떨어지는" 숫자(5,000 · 10,000 · 50,000 …)까지 얼마나 남았고,
 // 최근 30일 속도라면 언제쯤 닿는지. 기간 선택과 무관하게 전체 기록 기준이고, 모두 이미 받은 데이터에서 규칙으로 계산한다 (AI 없음).
 
 type Stats = { total_scrobbles: number; unique_artists: number };
@@ -90,51 +89,19 @@ export function Milestones() {
   }, [today, zoneReady]);
 
   if (!rows || rows.length === 0) return null;
-  const first = rows[0];
 
+  // 숫자 카드 아래 작은 글씨 한 줄: 항목마다 "다음 목표까지 남은 수 (예상 시점)". 속도를 알 수 없으면 예상은 생략한다.
   return (
-    <>
-      <div className="aym-h3">
-        <h3>다음 이정표</h3>
-        <span>전체 기록 기준 · 예상은 최근 30일 속도로 계산해요</span>
-      </div>
-      <p className="aym-lede xs">
-        {first.label} <b className="num">{first.ms.target.toLocaleString()}{first.unit}째</b>까지 <b className="num">{first.ms.remaining.toLocaleString()}{first.unit}</b> 남았어요.
-        {first.ms.days !== null ? (
-          <> 지금 속도라면 <b>{untilText(first.ms.days)}</b>, <b>{ymd(etaDate(today, first.ms.days))}</b>쯤이에요.</>
-        ) : (
-          <> 최근 기록이 적어서 도달 시점은 예상하기 어려워요.</>
-        )}
-      </p>
-      <Reveal minHeight={170}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginTop: 16 }}>
-          {rows.map((r) => (
-            <div key={r.key} className="aym-panel" style={{ padding: "16px 18px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.9rem", fontWeight: 600, color: "var(--text-2)" }}>
-                <i style={{ width: 8, height: 8, borderRadius: "50%", background: r.color, display: "inline-block" }} />
-                {r.label}
-                <span style={{ marginLeft: "auto", fontSize: "0.78rem", color: "var(--text-3)" }}>다음 {r.fmt(r.ms.target)}{r.unit}</span>
-              </div>
-              <div className="num" style={{ fontSize: "1.9rem", fontWeight: 800, lineHeight: 1.1, margin: "0.45rem 0 0.7rem" }}>
-                <Num value={r.ms.current} format={(n) => Math.round(n).toLocaleString()} />
-                <small style={{ fontFamily: "var(--font)", fontSize: "0.85rem", fontWeight: 600, color: "var(--text-3)", marginLeft: 6 }}>{r.unit}</small>
-              </div>
-              <div style={{ height: 8, borderRadius: 4, background: "var(--surface-2)", overflow: "hidden" }} title={`${r.fmt(r.ms.prev)} → ${r.fmt(r.ms.target)}`}>
-                <div className="aym-bar" style={{ width: `${Math.max(2, r.ms.progress * 100)}%`, height: "100%", borderRadius: 4, background: r.color }} />
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", color: "var(--text-3)", marginTop: 5 }}>
-                <span>{r.fmt(r.ms.prev)}</span>
-                <span>{Math.round(r.ms.progress * 100)}%</span>
-                <span>{r.fmt(r.ms.target)}</span>
-              </div>
-              <div style={{ fontSize: "0.82rem", color: "var(--text-2)", marginTop: 8, lineHeight: 1.5 }}>
-                {r.ms.remaining.toLocaleString()}{r.unit} 남음
-                {r.ms.days !== null ? <> · {untilText(r.ms.days)}{r.paceText ? <span style={{ color: "var(--text-3)" }}> ({r.paceText})</span> : null}</> : <span style={{ color: "var(--text-3)" }}> · 예상 어려움</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Reveal>
-    </>
+    <p className="aym-rise" style={{ color: "var(--text-3)", fontSize: "0.78rem", margin: "0.4rem 0 0", lineHeight: 1.7 }}>
+      <b style={{ color: "var(--text-2)", fontWeight: 600 }}>다음 이정표</b> (전체 기록 기준)
+      {rows.map((r) => (
+        <span key={r.key} title={r.paceText ? `최근 속도: ${r.paceText}` : undefined}>
+          {" · "}
+          <i style={{ width: 6, height: 6, borderRadius: "50%", background: r.color, display: "inline-block", marginRight: 5, verticalAlign: "middle" }} />
+          {r.label} <b className="num" style={{ color: "var(--text-2)", fontWeight: 600 }}>{r.fmt(r.ms.target)}{r.unit}</b>째까지 {r.ms.remaining.toLocaleString()}{r.unit}
+          {r.ms.days !== null ? <> ({untilText(r.ms.days)}, {ymd(etaDate(today, r.ms.days))}쯤)</> : null}
+        </span>
+      ))}
+    </p>
   );
 }

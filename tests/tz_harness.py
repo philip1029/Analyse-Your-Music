@@ -89,7 +89,12 @@ def collect() -> dict[str, str]:
             slug = client._slugify(artist)
             (root / "artists" / f"{slug}.json").write_text(
                 json.dumps([{"name": "rock" if artist < "C" else "jazz", "count": 100}, {"name": "indie", "count": 40}]), encoding="utf-8")
+        from app import album_years
+        from app.analysis import detail_extra
+        meta = detail_extra.DetailMeta(                             # 상세의 캐시 조회: 실제 data 폴더 대신 빈 연도 캐시, 고정한 "오늘"
+            years=album_years.AlbumYearLookup(root / "album_years.json", root / "album_years.txt"), today=lambda: TODAY)
         patches = [
+            mock.patch.object(detail_extra, "_default", meta),
             mock.patch.object(main, "DATA_DIR", root),
             mock.patch.object(data_file, "_setting", return_value=None),
             mock.patch.object(main, "lastfm_username", return_value="tester"),

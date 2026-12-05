@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import { BASE_URL } from "./config";
 import { Cover } from "./Cover";
 import { LINE, RankRow, fmtDuration } from "./RankRow";
-import { agoText, fmtHM } from "./format";
+import { agoText, fmtHM, longDate } from "./format";
 import { Num, Skeleton } from "./motion";
+import { MbLink } from "./MbLink";
 import { RymLink } from "./RymLink";
 import { ShareButton } from "./Share";
 import { HeartButton } from "./Favorites";
@@ -17,17 +18,34 @@ import type { DetailTarget } from "./detail";
 
 export type Category = "artist" | "album" | "track";
 
-export type Item = { name: string; artist: string | null; album?: string | null; count: number; duration?: number | null; seconds?: number };
+export type Item = { name: string; artist: string | null; album?: string | null; count: number; duration?: number | null; seconds?: number; share?: number };
 
 type Rank = { plays: number | null; time: number | null; total: number };
 
-type ArtistDetail = { name: string; rank?: Rank; scrobbles: number; seconds: number; first_played: string; last_played: string; albums_count: number; tracks_count: number; albums: Item[]; tracks: Item[] };
+// 서버가 상세 응답에 덧붙인 정보 (backend/app/analysis/detail_extra.py). 없거나 비어 있으면 그 칸을 보여 주지 않는다.
+type YearStat = { year: number; plays: number; rank: number | null; total: number | null };
+type DetailExtra = {
+  by_year?: YearStat[];
+  peak_day?: { date: string; plays: number } | null;
+  comeback?: { gap_days: number; from: string; returned: string } | null;
+  weekday?: number[];           // 월(0) ~ 일(6)
+  hours?: number[];             // 0 ~ 23시
+  sources?: Record<string, number>;
+  year?: number | null;
+  year_src?: string | null;
+  tags?: { name: string; count: number }[];
+  full_listens?: number | null;
+  duration_total?: number | null;
+  duration_known?: number;
+};
 
-type AlbumDetail = { name: string; rank?: Rank; artist: string | null; scrobbles: number; seconds: number; first_played: string; last_played: string; tracks_count: number; tracks: Item[] };
+type ArtistDetail = DetailExtra & { name: string; rank?: Rank; scrobbles: number; seconds: number; first_played: string; last_played: string; albums_count: number; tracks_count: number; albums: Item[]; tracks: Item[] };
+
+type AlbumDetail = DetailExtra & { name: string; rank?: Rank; artist: string | null; scrobbles: number; seconds: number; first_played: string; last_played: string; tracks_count: number; tracks: Item[] };
 
 type Play = { time: string; album: string | null; artist: string | null; source: string | null };
 
-type TrackDetail = {
+type TrackDetail = DetailExtra & {
   name: string;
   rank?: Rank;
   artist: string | null;
@@ -45,6 +63,8 @@ type TrackDetail = {
 
 export const PAGE = 50;
 export const PREVIEW = 10;
+
+const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 export const label: CSSProperties = { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.03em", color: "#999", textTransform: "uppercase" };
 export const bigNumber: CSSProperties = { fontSize: "1.5rem", fontWeight: 700, whiteSpace: "nowrap" };
@@ -71,8 +91,108 @@ function RankStats({ rank, noun }: { rank?: Rank; noun: string }) {
   );
 }
 
+// 올해·작년 재생 수와, 그 해 안에서의 순위
+function YearStats({ extra }: { extra: DetailExtra }) {
+  return (
+    <>
+      {(extra.by_year ?? []).map((y) => (
+        <Stat key={y.year} title={`${y.year} · 재생`} value={y.plays} sub={y.rank && y.total ? `#${y.rank.toLocaleString()} / ${y.total.toLocaleString()}` : undefined} />
+      ))}
+    </>
+  );
+}
+
+const PILL: CSSProperties = { padding: "0.2rem 0.65rem", borderRadius: 999, background: "var(--surface-2)", color: "var(--text-2)", fontSize: "0.75rem", fontWeight: 700, whiteSpace: "nowrap" };
+const YEAR_SRC: Record<string, string> = { musicbrainz: "MusicBrainz", manual: "직접 지정", apple: "Apple Music" };
+
+// 발매 연도와 장르 태그 (캐시에 있을 때만)
+function ExtraMeta({ extra }: { extra: DetailExtra }) {
+  const tags = extra.tags ?? [];
+  if (!extra.year && tags.length === 0) return null;
+  return (
+    <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginTop: "0.9rem" }}>
+      {extra.year ? (
+        <span style={PILL} title={extra.year_src ? `출처: ${YEAR_SRC[extra.year_src] ?? extra.year_src}` : undefined}>
+          {extra.year}년 발매
+        </span>
+      ) : null}
+      {tags.map((t) => (
+        <span key={t.name} style={PILL} title={`태그 ${t.count}`}>
+          {t.name}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"];
+const SOURCE_NAME: Record<string, string> = { L: "Last.fm", B: "ListenBrainz", A: "Apple Music", M: "로컬 파일(추정)" };
+
+function MiniBars({ title, values, labels, ticks }: { title: string; values: number[]; labels: string[]; ticks?: (i: number) => boolean }) {
+  const max = Math.max(...values, 1);
+  return (
+    <div>
+      <div style={label}>{title}</div>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 44, marginTop: 6 }}>
+        {values.map((v, i) => (
+          <div key={i} title={`${labels[i]}: ${v.toLocaleString()}회`} style={{ flex: 1, height: `${Math.max(v ? 6 : 2, (v / max) * 100)}%`, background: v ? "var(--text-3)" : "var(--line)", borderRadius: 1 }} />
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 2, color: "#999", fontSize: "0.7rem", marginTop: 3 }}>
+        {labels.map((l, i) => (
+          <span key={i} style={{ flex: 1, textAlign: "center", overflow: "visible", whiteSpace: "nowrap" }}>
+            {!ticks || ticks(i) ? l : ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 상세 "더 보기": 가장 많이 들은 날 · 다시 돌아온 시점 · 앨범 완주·길이 · 출처 · 요일·시간대. 보여 줄 것이 하나도 없으면 아예 그리지 않는다.
+function MoreInfo({ extra, tracksCount }: { extra: DetailExtra; tracksCount?: number }) {
+  const [open, setOpen] = useState(false);
+  const rows: [string, ReactNode][] = [];
+  if (extra.peak_day) rows.push(["가장 많이 들은 날", `${longDate(extra.peak_day.date)} · ${extra.peak_day.plays.toLocaleString()}회`]);
+  if (extra.comeback) rows.push(["다시 돌아온 시점", `${extra.comeback.gap_days.toLocaleString()}일 쉬고 ${extra.comeback.returned} 에 다시 들음`]);
+  if (extra.full_listens) rows.push(["전곡 완주", <span title="가장 덜 들은 곡의 재생 수 (들은 곡만 센 하한)">약 {extra.full_listens.toLocaleString()}회</span>]);
+  if (extra.duration_total) {
+    const partial = tracksCount !== undefined && extra.duration_known !== undefined && extra.duration_known < tracksCount;
+    rows.push(["앨범 길이", `${fmtHM(extra.duration_total)}${partial ? ` (곡 ${extra.duration_known}/${tracksCount} 기준)` : ""}`]);
+  }
+  const sources = Object.entries(extra.sources ?? {});
+  if (sources.length) rows.push(["출처", sources.map(([k, v]) => `${SOURCE_NAME[k] ?? k} ${v.toLocaleString()}`).join(" · ")]);
+  const dist = (extra.weekday?.some(Boolean) && extra.hours?.some(Boolean)) || false;
+  if (rows.length === 0 && !dist) return null;
+  return (
+    <div style={{ margin: "0 0 1rem" }}>
+      <LinkButton onClick={() => setOpen(!open)}>{open ? "접기 ▴" : "더 보기 ▾"}</LinkButton>
+      {open && (
+        <div style={{ marginTop: "0.7rem", display: "grid", gap: "0.9rem" }}>
+          {rows.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "0.35rem 1.2rem", fontSize: "0.9rem" }}>
+              {rows.map(([k, v]) => (
+                <div key={k} style={{ display: "contents" }}>
+                  <span style={{ color: "#999" }}>{k}</span>
+                  <span>{v}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {dist && (
+            <>
+              <MiniBars title="요일" values={extra.weekday as number[]} labels={WEEKDAYS} />
+              <MiniBars title="시간대" values={extra.hours as number[]} labels={Array.from({ length: 24 }, (_, h) => String(h))} ticks={(i) => i % 6 === 0} />
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // 앞쪽 N개만 보여 주다가 "더 보기"로 전부 펼치는 순위 구역 (아티스트 상세의 앨범/곡)
-function RankSection({ title, items, kind, onOpen, showArtist = false }: { title: string; items: Item[]; kind: Category; onOpen: (i: Item) => void; showArtist?: boolean }) {
+function RankSection({ title, items, kind, onOpen, showArtist = false, note }: { title: string; items: Item[]; kind: Category; onOpen: (i: Item) => void; showArtist?: boolean; note?: (i: Item) => string | null }) {
   const [all, setAll] = useState(false);
   if (items.length === 0) return null;
   const shown = all ? items : items.slice(0, PREVIEW);
@@ -81,7 +201,16 @@ function RankSection({ title, items, kind, onOpen, showArtist = false }: { title
     <section style={{ marginTop: "1.5rem" }}>
       <h3 style={{ fontWeight: 400, borderLeft: `4px solid ${CAT[kind].main}`, paddingLeft: "0.6rem" }}>{title}</h3>
       {shown.map((it, i) => (
-        <RankRow key={`${it.artist}|${it.name}`} rank={i + 1} item={it} max={max} kind={kind} showArtist={showArtist} onOpen={() => onOpen(it)} />
+        <RankRow
+          key={`${it.artist}|${it.name}`}
+          rank={i + 1}
+          item={it}
+          max={max}
+          kind={kind}
+          showArtist={showArtist}
+          onOpen={() => onOpen(it)}
+          extra={note?.(it) ? <div style={{ color: "#999", fontSize: "0.78rem" }}>{note(it)}</div> : undefined}
+        />
       ))}
       {items.length > PREVIEW && (
         <div style={{ textAlign: "right", marginTop: "0.5rem" }}>
@@ -144,6 +273,7 @@ export function ArtistView({ name, query, onOpen }: { name: string; query: (e?: 
         <Cover key={coverVersion} kind="artist" artist={data.name} size={72} />
         <h2 style={{ margin: 0, flex: "1 1 9rem", minWidth: 0 }}>{data.name}</h2>
         <RymLink term={data.name} type="artist" />
+        <MbLink type="artist" name={data.name} />
         <button onClick={() => setEditing({ kind: "artist", artist: data.name, label: data.name })} title="아티스트 사진을 직접 지정" style={{ padding: "0.3rem 0.8rem", fontSize: "0.85rem" }}>
           사진 변경
         </button>
@@ -159,8 +289,11 @@ export function ArtistView({ name, query, onOpen }: { name: string; query: (e?: 
         <Stat title="Tracks" value={data.tracks_count} />
         <Stat title="First" value={data.first_played} sub={agoText(data.first_played)} />
         <Stat title="Last" value={data.last_played} sub={agoText(data.last_played)} />
+        <YearStats extra={data} />
       </div>
-      <RankSection title="Albums" items={data.albums} kind="album" onOpen={(i) => onOpen("album", i)} />
+      <ExtraMeta extra={data} />
+      <MoreInfo extra={data} />
+      <RankSection title="Albums" items={data.albums} kind="album" onOpen={(i) => onOpen("album", i)} note={(i) => (i.share ? `아티스트의 ${pct(i.share)}` : null)} />
       <RankSection title="Tracks" items={data.tracks} kind="track" onOpen={(i) => onOpen("track", i)} />
     </>
   );
@@ -194,6 +327,7 @@ export function AlbumView({
             {data.artist && <LinkButton onClick={() => onArtist(data.artist as string)}>{data.artist}</LinkButton>}
             <RymLink term={`${data.artist ?? ""} ${data.name}`} type="release" title={`RateYourMusic에서 ‘${data.name}’ 앨범 검색 (아티스트 이름 포함)`} />
             <RymLink term={data.name} type="release" label="제목만" title={`RateYourMusic에서 ‘${data.name}’ 앨범을 제목만으로 검색`} />
+            <MbLink type="release_group" name={data.name} artist={data.artist} />
           </div>
         </div>
         {data.artist && (
@@ -216,8 +350,11 @@ export function AlbumView({
         <Stat title="Tracks" value={data.tracks_count} />
         <Stat title="First" value={data.first_played} sub={agoText(data.first_played)} />
         <Stat title="Last" value={data.last_played} sub={agoText(data.last_played)} />
+        <YearStats extra={data} />
       </div>
-      <RankSection title="Tracks" items={data.tracks} kind="track" onOpen={(i) => onOpen("track", i, true)} />
+      <ExtraMeta extra={data} />
+      <MoreInfo extra={data} tracksCount={data.tracks_count} />
+      <RankSection title="Tracks" items={data.tracks} kind="track" onOpen={(i) => onOpen("track", i, true)} note={(i) => (data.tracks_count > 1 && i.share !== undefined ? `최다 재생 곡의 ${pct(i.share)}` : null)} />
     </>
   );
 }
@@ -279,6 +416,7 @@ export function TrackView({
           </h2>
           <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
             <RymLink term={`${head.artist ?? ""} ${head.name}`} type="song" title={`RateYourMusic에서 ‘${head.name}’ 곡 검색 (아티스트 이름 포함)`} />
+            <MbLink type="recording" name={head.name} artist={head.artist} />
             {head.artist && <LinkButton onClick={() => onArtist(head.artist as string)}>{head.artist}</LinkButton>}
             {head.album && (
               <span style={{ color: "#999" }}>
@@ -297,7 +435,10 @@ export function TrackView({
         <RankStats rank={head.rank} noun="곡" />
         <Stat title="First" value={head.first_played} sub={agoText(head.first_played)} />
         <Stat title="Last" value={head.last_played} sub={agoText(head.last_played)} />
+        <YearStats extra={head} />
       </div>
+      <ExtraMeta extra={head} />
+      <MoreInfo extra={head} />
       {head.albums.length > 1 && (
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginBottom: "1rem" }}>
           <span style={{ color: "#999", fontSize: "0.85rem" }}>이 곡은 {head.albums.length}개 앨범에 들어 있어요:</span>

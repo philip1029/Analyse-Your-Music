@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BASE_URL } from "./config";
 import { LINE } from "./RankRow";
+import { MbLink } from "./MbLink";
 import { CAT, MUTED } from "./theme";
 
 // MusicBrainz 에 등록된 이름과 다르게 적힌 앨범을 모아서, 등록된 이름으로 바꾸는 화면 (Library 의 "앨범 이름 맞추기").
@@ -21,7 +22,6 @@ const FILTERS: { id: State; label: string }[] = [
   { id: "ignored", label: "그대로 둔 것" },
   { id: "registered", label: "등록됨" },
 ];
-const mbSearch = (item: Item) => `https://musicbrainz.org/search?type=release_group&method=indexed&query=${encodeURIComponent(`${item.album} ${item.artist}`)}`;
 
 const smallBtn = (enabled: boolean, primary = true) => ({
   padding: "0.2rem 0.7rem",
@@ -162,7 +162,7 @@ function Row({ item, onRenamed, onChanged, onArtistRenamed }: {
               style={{ flex: 1, minWidth: 200, padding: "0.25rem 0.5rem", borderRadius: 6, border: LINE, background: "transparent", color: "inherit" }}
             />
             <button type="button" disabled={!typedOk || busy} onClick={() => setPending(typed)} style={smallBtn(typedOk && !busy)}>바꾸기</button>
-            <a href={mbSearch(item)} target="_blank" rel="noopener noreferrer" style={{ color: MUTED, fontSize: "0.8rem" }}>MusicBrainz에서 찾기 ↗</a>
+            <MbLink type="release_group" name={item.album} artist={item.artist} label="MusicBrainz에서 찾기" plain style={{ color: MUTED, fontSize: "0.8rem" }} />
           </div>
         </div>
       )}

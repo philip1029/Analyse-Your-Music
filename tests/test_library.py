@@ -57,7 +57,7 @@ class DetailTest(unittest.TestCase):
     def test_artist_detail(self):
         d = artist_detail(frame(), "Pink Floyd")
         self.assertEqual((d["scrobbles"], d["albums_count"], d["tracks_count"]), (10, 2, 3))
-        self.assertEqual(d["albums"][0], {"name": "WYWH", "artist": "Pink Floyd", "count": 8})
+        self.assertEqual({k: d["albums"][0][k] for k in ("name", "artist", "count")}, {"name": "WYWH", "artist": "Pink Floyd", "count": 8})      # share 는 추가 필드 (test_detail_extra)
         self.assertEqual(d["tracks"][0]["name"], "Have a Cigar")
         self.assertEqual(d["tracks"][0]["album"], "WYWH")
         self.assertIsNone(artist_detail(frame(), "Nobody"))

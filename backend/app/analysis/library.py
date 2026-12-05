@@ -2,6 +2,7 @@ import pandas as pd
 from app import timeutil
 
 from app.analysis.duration_store import durations  # noqa: F401  (다른 모듈이 library 에서 가져다 쓴다)
+from app.analysis import detail_extra
 from app.analysis.keys import merged_targets, name_key, resolve_all
 from app.analysis.listening_time import attach_durations
 
@@ -101,7 +102,17 @@ def rank_info(df: pd.DataFrame, category: str, name: str | None = None, key: str
     }
 
 
-def artist_detail(df: pd.DataFrame, name: str) -> dict | None:
+def _year_rank_fn(category: str, name: str | None = None):
+    """detail_extra.by_year 에 넘기는 "그 해 안에서의 순위" 계산 (아티스트는 이름, 앨범·곡은 그 해 데이터의 키로 찾는다)."""
+    def fn(sub: pd.DataFrame, mine: pd.DataFrame) -> dict:
+        if category == "artist":
+            return rank_info(sub, "artist", name=name)
+        return rank_info(sub, category, key=resolve_all(sub, category)[0].loc[mine.index[0]])
+    return fn
+
+
+def artist_detail(df: pd.DataFrame, name: str, meta: detail_extra.DetailMeta | None = None) -> dict | None:
+    meta = meta or detail_extra.default_meta()
     rows = df[df["artist"] == name]
     if rows.empty:
         return None
@@ -116,6 +127,8 @@ def artist_detail(df: pd.DataFrame, name: str) -> dict | None:
     ta = ta.sort_values(["n", "album"], ascending=[False, True]).drop_duplicates("track")
     album_of = dict(zip(ta["track"], ta["album"]))
     kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
+    albums = [{"name": n, "artist": name, "count": int(c)} for n, c in alb.items()]
+    detail_extra.album_share(albums, int(len(rows)))
     return {
         "name": name,
         "rank": rank_info(df, "artist", name=name),
@@ -126,8 +139,10 @@ def artist_detail(df: pd.DataFrame, name: str) -> dict | None:
         "monthly": _monthly(kst),
         "albums_count": int(len(alb)),
         "tracks_count": int(len(trk)),
-        "albums": [{"name": n, "artist": name, "count": int(c)} for n, c in alb.items()],
+        "albums": albums,
         "tracks": [{"name": n, "artist": name, "album": album_of.get(n), "count": int(c), "duration": durations.get(name, n)} for n, c in trk.items()],
+        **detail_extra.common(df, rows, kst, _year_rank_fn("artist", name), meta),
+        "tags": detail_extra.artist_tags(meta, name),
     }
 
 
@@ -153,7 +168,8 @@ def select_rows(df: pd.DataFrame, column: str, artist: str | None, name: str) ->
     return sub[reps == ""]
 
 
-def album_detail(df: pd.DataFrame, artist: str | None, name: str) -> dict | None:
+def album_detail(df: pd.DataFrame, artist: str | None, name: str, meta: detail_extra.DetailMeta | None = None) -> dict | None:
+    meta = meta or detail_extra.default_meta()
     rows = select_rows(df, "album", artist, name)
     if rows.empty:
         return None
@@ -171,6 +187,7 @@ def album_detail(df: pd.DataFrame, artist: str | None, name: str) -> dict | None
         tn, ta = shown[tk], dom_artist[tk] or None
         tracks.append({"name": tn, "artist": ta, "album": album_names.iloc[0], "count": int(c), "duration": durations.get(ta or "", tn)})
     kst = pd.to_datetime(rows["utc_time"], utc=True, format="mixed").dt.tz_convert(timeutil.tz_name())
+    full_listens = detail_extra.track_shares(tracks)
     return {
         "name": album_names.iloc[0],
         "artist": artist,
@@ -182,17 +199,24 @@ def album_detail(df: pd.DataFrame, artist: str | None, name: str) -> dict | None
         "monthly": _monthly(kst),
         "tracks_count": len(tracks),
         "tracks": tracks,
+        "full_listens": full_listens,
+        **detail_extra.album_duration(tracks),
+        **detail_extra.year_info(meta, artist, album_names.iloc[0]),
+        **detail_extra.common(df, rows, kst, _year_rank_fn("album"), meta),
     }
 
 
-def track_detail(df: pd.DataFrame, artist: str | None, name: str, offset: int = 0, limit: int = 50, album: str | None = None) -> dict | None:
+def track_detail(df: pd.DataFrame, artist: str | None, name: str, offset: int = 0, limit: int = 50, album: str | None = None,
+                 meta: detail_extra.DetailMeta | None = None) -> dict | None:
     """
     곡 하나의 청취 기록. 같은 곡이 여러 앨범(원곡·어레인지 앨범 등)에 들어 있으면 기본은 모두 모아 보여 주고
     (Last.fm 방식), album 을 주면 그 앨범에서 들은 기록만 보여 준다. albums 에 앨범별 재생 수가 들어 있다.
     """
+    meta = meta or detail_extra.default_meta()
     rows = select_rows(df, "track", artist, name)
     if rows.empty:
         return None
+    all_rows = rows                       # 앨범으로 좁히기 전 (올해·작년 재생은 순위와 같은 기준인 곡 전체)
     rank = rank_info(df, "track", key=resolve_all(df, "track")[0].loc[rows.index[0]])   # 앨범으로 좁히기 전, 곡 전체 기준
     _, reps, names = resolve_all(rows, "track")
     shown, rep = names.iloc[0], reps.iloc[0] or None
@@ -208,6 +232,13 @@ def track_detail(df: pd.DataFrame, artist: str | None, name: str, offset: int = 
     rows = rows.assign(_kst=kst).sort_values("_kst", ascending=False, kind="stable")
     page = rows.iloc[offset: offset + limit]
     album_of = scoped or _top_album_per_key(rows, pd.Series("k", index=rows.index), {"k"}).get("k")
+    # 아래 추가 정보는 첫 페이지에서만 계산한다 (더 보기로 다음 페이지를 받을 때는 화면이 쓰지 않는다)
+    extra = {}
+    if offset == 0:
+        extra = {
+            **detail_extra.year_info(meta, rep, album_of),
+            **detail_extra.common(df, rows, rows["_kst"], _year_rank_fn("track"), meta, year_rows=all_rows),
+        }
     return {
         "name": shown,
         "artist": rep,
@@ -227,4 +258,5 @@ def track_detail(df: pd.DataFrame, artist: str | None, name: str, offset: int = 
              "source": r.get("source") if isinstance(r.get("source"), str) else None}
             for _, r in page.iterrows()
         ],
+        **extra,
     }

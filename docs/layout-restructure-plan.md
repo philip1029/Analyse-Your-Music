@@ -82,7 +82,7 @@
 | S1 | 서랍 틀 + 상세 꺼내기 (동작 변화 최소) | 새 `DetailDrawer.tsx`·`detail.tsx`(context), `Library.tsx`(`ArtistView`/`AlbumView`/`TrackView` 를 새 파일로 이동), `App.tsx`(`openInLibrary` → `openDetail`) | 지금 상세가 열리던 모든 곳에서 서랍으로 열림, 해시 뒤로 가기, 폰 폭 시트 — **완료 (커밋 `fa2c2ef`)** |
 | S2 | 클릭 연결 넓히기 | `Milestones`, `FunFactCard`, `StyleCard`, `Race.tsx`, `ReplayStory.tsx`, `DecadeCard.tsx`, 취향 태그 표 | 2-1 의 "눌러지지 않는 곳"이 모두 서랍을 엶 (Replay 는 슬라이드 넘김과 겹치지 않게) — **완료**. 실제로 한 일: Race 는 일시정지 중에만, Replay 는 서랍이 Replay 위에 뜨고 그동안 멈춤(`DetailDrawer.tsx` z-index), Did you know? 는 서버 `refs`(`fun_facts.py`). `Milestones`(숫자뿐)와 기록 정리 도구 안의 이름(S4)은 제외 |
 | S3 | 상세 정보 추가 (D6 에서 고른 것) + MusicBrainz 링크 | `backend/app/analysis/library.py`(또는 새 모듈), `/api/library/*` (필드 **추가만**), 상세 컴포넌트, 새 `mbLink` 헬퍼(`AlbumRegistry.tsx` `mbSearch` 를 옮김) | 합성 데이터 테스트, 스모크 테스트 통과, 정보가 없으면 칸 숨김 |
-| S4 | 기록 정리 통합 + "정리할 것" 요약 | 데이터 구역(App.tsx), `Library.tsx` `ToolsMenu` 제거, 각 도구 컴포넌트는 **위치만** 옮김 | 예전에 하던 일을 새 위치에서 모두 할 수 있음 (체크리스트), 쓰기 로직 무변경 |
+| S4 | 기록 정리 통합 + "정리할 것" 요약 | 데이터 구역(App.tsx), `Library.tsx` `ToolsMenu` 제거, 각 도구 컴포넌트는 **위치만** 옮김 | 예전에 하던 일을 새 위치에서 모두 할 수 있음 (체크리스트), 쓰기 로직 무변경 — **완료**. 실제로 한 일: 새 `CleanupTab.tsx`(소탭 병합·앨범 이름 맞추기·아티스트 누락·커버·연도·태그, `useCleanupCounts`, `CleanupSummary`), 데이터 구역을 "데이터 \| 기록 정리" 두 탭으로, 내비·독 "데이터"에 배지, 취향의 아티스트별 태그 표를 태그 소탭으로 이동(취향엔 반영 비율 한 줄). 연도 편집기는 `DecadeCard.tsx` 에도 그대로 둠(진입점 두 곳). 개수는 기존 API 4개로 셈. 쓰기 동작은 화면에서 눌러 보지 않음 |
 | S5 | 내보내기 통합 | 데이터 구역의 `SelectionPanel`·AI 프롬프트, `Share.tsx` 아이콘 모양 | 범위 × 형식 패널 하나, 기존 내보내기 결과 파일 형식 동일 |
 | S6 | 요약 구역 정리 (D2~D4) | `OverviewCards`, `Milestones`, `TopCards`, `RecommendCard`, `Comeback.tsx`, `Library.tsx` | 없어진 진입점 없음 |
 

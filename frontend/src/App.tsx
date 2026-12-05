@@ -27,6 +27,7 @@ import { MetaBar } from "./MetaBar";
 import { RefreshBar } from "./RefreshBar";
 import { SearchBox } from "./Search";
 import { AppleFiles } from "./AppleFiles";
+import { CleanupSummary, CleanupTab, cleanupTotal, useCleanupCounts, type CleanupSub } from "./CleanupTab";
 import { makeFmt, withWeekday, type Metric } from "./format";
 import {
   BarChart,
@@ -221,6 +222,20 @@ function Eyebrow({ id, actions }: { id: TabId; actions?: React.ReactNode }) {
       {t.num} <span>·</span> {t.label}
       {actions && <div className="aym-actions">{actions}</div>}
     </div>
+  );
+}
+
+// 내비 "데이터" 옆의 작은 숫자 배지 (정리할 것이 없으면 아무것도 그리지 않는다)
+function NavBadge({ n, dock }: { n: number; dock?: boolean }) {
+  if (n <= 0) return null;
+  return (
+    <span
+      title={`정리할 것 ${n.toLocaleString()}건`}
+      aria-label={`정리할 것 ${n.toLocaleString()}건`}
+      style={{ marginLeft: dock ? 0 : 6, marginTop: dock ? 1 : 0, minWidth: 16, padding: "0 5px", borderRadius: 999, background: "#ff6b6b", color: "#111", fontSize: "0.65rem", fontWeight: 800, lineHeight: "16px", textAlign: "center" }}
+    >
+      {n > 99 ? "99+" : n}
+    </span>
   );
 }
 
@@ -799,6 +814,20 @@ const handleCopyPrompt = () => {
   const [loadingTags, setLoadingTags] = useState(false);
   const tagsRequest = useRef(0);   // 날짜 범위가 빨리 바뀔 때 늦게 도착한 옛 응답이 덮어쓰지 않도록
 
+  // 데이터 구역: "데이터" / "기록 정리" 탭, 기록 정리의 소탭, "정리할 것" 개수 (내비 배지도 이 개수를 쓴다)
+  const [dataTab, setDataTab] = useState<"data" | "cleanup">("data");
+  const [cleanSub, setCleanSub] = useState<CleanupSub>("merge");
+  const { counts: cleanupCounts, reload: reloadCleanupCounts } = useCleanupCounts();
+  const cleanupBadge = cleanupTotal(cleanupCounts);
+  const tagsWanted = dataReached && dataTab === "cleanup" && cleanSub === "tags";
+  useEffect(() => {
+    if (dataTab === "cleanup") reloadCleanupCounts();     // 도구에서 저장하고 소탭을 옮길 때마다 개수를 다시 센다
+  }, [dataTab, cleanSub, reloadCleanupCounts]);
+  const pickCleanup = (sub: CleanupSub) => {
+    setCleanSub(sub);
+    setDataTab("cleanup");
+  };
+
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
 
@@ -1017,14 +1046,14 @@ const handleCopyPrompt = () => {
       .catch(() => {});
   }, []);
 
-  // Taste 탭을 열 때, 그리고 날짜 범위가 바뀔 때 1쪽부터 다시 불러온다 (이전 목록은 새 응답이 올 때까지 그대로 둔다).
-  // 같은 범위로 탭만 다시 열면 이미 불러온 목록("더 보기" 포함)을 그대로 쓴다.
+  // 기록 정리의 "태그" 소탭을 열 때, 그리고 날짜 범위가 바뀔 때 1쪽부터 다시 불러온다 (이전 목록은 새 응답이 올 때까지 그대로 둔다).
+  // 같은 범위로 소탭만 다시 열면 이미 불러온 목록("더 보기" 포함)을 그대로 쓴다.
   const tagsLoadedFor = useRef<typeof loadArtistTagsPage | null>(null);
   useEffect(() => {
-    if (!tasteReached || tagsLoadedFor.current === loadArtistTagsPage) return;
+    if (!tagsWanted || tagsLoadedFor.current === loadArtistTagsPage) return;
     tagsLoadedFor.current = loadArtistTagsPage;
     loadArtistTagsPage(1);
-  }, [tasteReached, loadArtistTagsPage]);
+  }, [tagsWanted, loadArtistTagsPage]);
 
   const handleArtistCoverFallback = (enabled: boolean) => {
     setConfigStatus((prev) => (prev ? { ...prev, artist_cover_fallback: enabled } : prev));          // 바로 보이게 먼저 바꾸고, 저장이 안 되면 되돌린다
@@ -1256,6 +1285,54 @@ const handleCopyPrompt = () => {
   const divLeast = divRows.length ? divRows.reduce((a, b) => (b.score < a.score ? b : a)) : null;
   const perDay = timeSummary && timeSummary.days > 0 ? Math.round(stats.total_scrobbles / timeSummary.days) : null;
 
+  // 기록 정리의 "태그" 소탭: 예전에 취향 구역에 있던 아티스트별 태그 표
+  const tagsPanel = (
+    <>
+          <div className="aym-h3">
+            <h3>아티스트별 태그 {totalTagsPages && `(${artistTags.length} / ${stats.unique_artists})`}</h3>
+          </div>
+          <div style={{ textAlign: "left" }}>
+            {artistTags.map((a, i) => (
+              <RankRow
+                key={a.artist}
+                rank={i + 1}
+                kind="artist"
+                item={{ name: a.artist, artist: null, count: a.play_count }}
+                max={artistTags[0]?.play_count ?? 1}
+                onOpen={() => openDetail({ kind: "artist", name: a.artist })}
+                extra={
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
+                    {a.tags.length === 0 ? (
+                      <span style={{ color: "#888", fontSize: "0.8rem" }}>태그 없음</span>
+                    ) : (
+                      a.tags.map((t) => (
+                        <span key={t} style={{ padding: "0.05rem 0.55rem", borderRadius: 999, fontSize: "0.75rem", background: CAT.artist.soft }}>
+                          {t}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                }
+              />
+            ))}
+          </div>
+
+          {totalTagsPages !== null && tagsPage < totalTagsPages && (
+            <button
+              onClick={() => loadArtistTagsPage(tagsPage + 1)}
+              disabled={loadingTags}
+              style={{ marginTop: "1rem", padding: "0.5rem 1rem" }}
+            >
+              {loadingTags ? "불러오는 중..." : "더 보기"}
+            </button>
+          )}
+
+          {totalTagsPages !== null && tagsPage >= totalTagsPages && artistTags.length > 0 && (
+            <p style={{ marginTop: "1rem", color: "#888" }}>전체 아티스트를 다 불러왔습니다.</p>
+          )}
+    </>
+  );
+
   return (
     <ShareProvider>
     <DetailProvider value={openDetail}>
@@ -1279,6 +1356,7 @@ const handleCopyPrompt = () => {
             {TABS.map((t) => (
               <a key={t.id} href={`#${t.id}`} className={current === t.id ? "on" : undefined} aria-current={current === t.id ? "true" : undefined} onClick={(e) => { e.preventDefault(); goTo(t.id); }}>
                 {t.label}
+                {t.id === "data" && <NavBadge n={cleanupBadge} />}
               </a>
             ))}
           </nav>
@@ -1292,6 +1370,7 @@ const handleCopyPrompt = () => {
           <a key={t.id} href={`#${t.id}`} className={current === t.id ? "on" : undefined} onClick={(e) => { e.preventDefault(); goTo(t.id); }}>
             <span className="ic" aria-hidden>{t.icon}</span>
             {t.label}
+            {t.id === "data" && <NavBadge n={cleanupBadge} dock />}
           </a>
         ))}
       </nav>
@@ -1643,47 +1722,11 @@ const handleCopyPrompt = () => {
               </Reveal>
             </>
           )}
-          <div className="aym-h3">
-            <h3>아티스트별 태그 {totalTagsPages && `(${artistTags.length} / ${stats.unique_artists})`}</h3>
-          </div>
-          <div style={{ textAlign: "left" }}>
-            {artistTags.map((a, i) => (
-              <RankRow
-                key={a.artist}
-                rank={i + 1}
-                kind="artist"
-                item={{ name: a.artist, artist: null, count: a.play_count }}
-                max={artistTags[0]?.play_count ?? 1}
-                onOpen={() => openDetail({ kind: "artist", name: a.artist })}
-                extra={
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4 }}>
-                    {a.tags.length === 0 ? (
-                      <span style={{ color: "#888", fontSize: "0.8rem" }}>태그 없음</span>
-                    ) : (
-                      a.tags.map((t) => (
-                        <span key={t} style={{ padding: "0.05rem 0.55rem", borderRadius: 999, fontSize: "0.75rem", background: CAT.artist.soft }}>
-                          {t}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                }
-              />
-            ))}
-          </div>
-
-          {totalTagsPages !== null && tagsPage < totalTagsPages && (
-            <button
-              onClick={() => loadArtistTagsPage(tagsPage + 1)}
-              disabled={loadingTags}
-              style={{ marginTop: "1rem", padding: "0.5rem 1rem" }}
-            >
-              {loadingTags ? "불러오는 중..." : "더 보기"}
-            </button>
-          )}
-
-          {totalTagsPages !== null && tagsPage >= totalTagsPages && artistTags.length > 0 && (
-            <p style={{ marginTop: "1rem", color: "#888" }}>전체 아티스트를 다 불러왔습니다.</p>
+          {tagDistribution && (
+            <p style={{ margin: "1.2rem 0 0", color: "var(--text-3)", fontSize: "0.85rem", textAlign: "left" }}>
+              태그 반영 <b className="num">{tagDistribution.total_artists ? Math.round((tagDistribution.covered_artists / tagDistribution.total_artists) * 100) : 0}%</b> ({tagDistribution.covered_artists.toLocaleString()} / {tagDistribution.total_artists.toLocaleString()}명) ·{" "}
+              <a href="#data" onClick={(e) => { e.preventDefault(); pickCleanup("tags"); goTo("data"); }}>아티스트별 태그는 데이터 구역의 기록 정리에서 볼 수 있어요</a>
+            </p>
           )}
         </>
         )}
@@ -1699,6 +1742,19 @@ const handleCopyPrompt = () => {
       <section id="data" className="aym-sec" style={dataReached ? undefined : { minHeight: 500 }}>
         <Eyebrow id="data" />
         {dataReached && (
+          <>
+            <CleanupSummary counts={cleanupCounts} onPick={pickCleanup} />
+            <div className="aym-seg" role="group" aria-label="데이터 구역 보기" style={{ marginBottom: "1rem" }}>
+              <button aria-pressed={dataTab === "data"} onClick={() => setDataTab("data")}>데이터</button>
+              <button aria-pressed={dataTab === "cleanup"} onClick={() => setDataTab("cleanup")}>
+                기록 정리
+                {cleanupBadge > 0 && <span className="num" style={{ marginLeft: 6, opacity: 0.7 }}>{cleanupBadge.toLocaleString()}</span>}
+              </button>
+            </div>
+            {dataTab === "cleanup" && (
+              <CleanupTab sub={cleanSub} onSub={setCleanSub} counts={cleanupCounts} tagsPanel={tagsPanel} onChanged={reloadCleanupCounts} />
+            )}
+            {dataTab === "data" && (
           <>
             {timeSummary && perDay !== null && (
               <Lede small>
@@ -1907,6 +1963,8 @@ const handleCopyPrompt = () => {
             </div>
           </section>
         </div>
+          </>
+            )}
           </>
         )}
       </section>

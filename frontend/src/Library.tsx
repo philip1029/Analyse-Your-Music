@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BASE_URL } from "./config";
 import { RankRow } from "./RankRow";
 import { fmtHM } from "./format";
@@ -8,11 +8,6 @@ import { Num, Skeleton } from "./motion";
 import { ShareButton } from "./Share";
 import { FavoritesView } from "./Favorites";
 import { CAT } from "./theme";
-import { MissingCovers } from "./CoverFix";
-import { AlbumRegistry } from "./AlbumRegistry";
-import { MissingArtists } from "./ArtistFix";
-import { MergeArtists } from "./ArtistMerge";
-import { MergeTitles } from "./TitleMerge";
 import { LinkButton, PAGE, PREVIEW, bigNumber, itemTarget, label, type Category, type Item } from "./DetailViews";
 import { useDetail, type DetailTarget } from "./detail";
 
@@ -34,11 +29,7 @@ const SORTS: { id: SortMode; label: string; hint?: string }[] = [
 type View =
   | { type: "top" }
   | { type: "list"; category: Category }
-  | { type: "covers" }
-  | { type: "favorites" }
-  | { type: "artists" }
-  | { type: "registry" }
-  | { type: "merge"; target?: "artist" | "album" | "track"; artist?: string };
+  | { type: "favorites" };
 
 
 
@@ -49,58 +40,6 @@ type View =
 export type LibraryTarget = DetailTarget;
 // list: 정렬을 정해 목록으로 이동 (상세는 openDetail 로 서랍에서 열리므로 여기 없다)
 export type LibraryRequest = { id: number; list?: { category: Category; sort: SortMode } };
-
-// 병합·누락 관리처럼 자주 안 쓰는 정리 기능은 한 메뉴로 모은다
-function ToolsMenu({ current, onPick }: { current: View["type"]; onPick: (v: View) => void }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  const tools: { icon: string; title: string; desc: string; view: View }[] = [
-    { icon: "🔗", title: "병합", desc: "이름이 다르게 적힌 같은 아티스트·앨범·곡을 하나로 합쳐요", view: { type: "merge", target: "artist" } },
-    { icon: "👤", title: "아티스트 누락", desc: "아티스트가 비어 있는 기록을 직접 채워요", view: { type: "artists" } },
-    { icon: "🏷", title: "앨범 이름 맞추기", desc: "MusicBrainz 에 등록된 이름과 다른 앨범을 찾아 이름을 바꿔요", view: { type: "registry" } },
-    { icon: "🖼", title: "커버 누락", desc: "자동으로 못 찾은 커버를 직접 지정해요", view: { type: "covers" } },
-  ];
-  const active = tools.some((t) => t.view.type === current);
-  return (
-    <div ref={box} style={{ position: "relative", marginLeft: "auto" }}>
-      <button onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} style={active ? { background: "var(--text)", color: "#111" } : undefined}>
-        정리 도구 <span aria-hidden style={{ opacity: 0.7 }}>▾</span>
-      </button>
-      {open && (
-        <div role="menu" style={{ position: "absolute", right: 0, top: "calc(100% + 8px)", zIndex: 60, width: 320, maxWidth: "calc(100vw - 28px)", padding: "0.4rem", borderRadius: 20, background: "#18181b", border: "1px solid var(--line)", boxShadow: "0 20px 60px rgba(0,0,0,0.6)" }}>
-          {tools.map((t) => (
-            <button
-              key={t.title}
-              role="menuitem"
-              onClick={() => {
-                onPick(t.view);
-                setOpen(false);
-              }}
-              style={{ display: "flex", gap: "0.8rem", alignItems: "flex-start", width: "100%", textAlign: "left", background: t.view.type === current ? "var(--surface-2)" : "transparent", borderRadius: 14, padding: "0.65rem 0.8rem", fontWeight: 500 }}
-            >
-              <span aria-hidden style={{ fontSize: "1.2rem", lineHeight: 1.3 }}>{t.icon}</span>
-              <span>
-                <span style={{ display: "block", fontWeight: 700 }}>{t.title}</span>
-                <span style={{ display: "block", fontSize: "0.8rem", color: "var(--text-3)", lineHeight: 1.4 }}>{t.desc}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function Library({ query, request }: { query: (extra?: Record<string, string | number>) => string; request?: LibraryRequest | null }) {
   const openDetail = useDetail();
@@ -130,7 +69,7 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
         <span>아티스트·앨범·곡 순위와 상세</span>
       </div>
 
-      {/* 보기 전환: 하나의 알약 묶음 + 오른쪽에 정리 도구 메뉴 */}
+      {/* 보기 전환: 하나의 알약 묶음 (기록 정리 도구는 데이터 구역의 "기록 정리" 탭에 있다) */}
       <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.9rem" }}>
         <div className="aym-seg scroll" role="group" aria-label="보기">
           <button aria-pressed={view.type === "top"} onClick={() => setView({ type: "top" })}>Top 10</button>
@@ -142,7 +81,6 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
           ))}
           <button aria-pressed={view.type === "favorites"} onClick={() => setView({ type: "favorites" })} title="좋아요(♥)한 곡 모아 보기">♥ 좋아요</button>
         </div>
-        <ToolsMenu current={view.type} onPick={(v) => setView(v)} />
       </div>
 
       {showSortBar && (
@@ -201,32 +139,7 @@ export function Library({ query, request }: { query: (extra?: Record<string, str
           onTarget={openDetail}
         />
       )}
-      {view.type === "covers" && <MissingCovers />}
       {view.type === "favorites" && <FavoritesView onOpen={(f) => openDetail({ kind: "track", name: f.name, artist: f.artist, album: null })} />}
-      {view.type === "artists" && <MissingArtists />}
-      {view.type === "registry" && <AlbumRegistry />}
-      {view.type === "merge" && (
-        <>
-          <div className="aym-seg" role="group" aria-label="병합 대상" style={{ marginBottom: "1rem" }}>
-            {(["artist", "album", "track"] as const).map((k) => (
-              <button key={k} aria-pressed={(view.target ?? "artist") === k} onClick={() => setView({ type: "merge", target: k, artist: view.artist })}>
-                <i aria-hidden style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: CAT[k].main, marginRight: 7 }} />
-                {k === "artist" ? "아티스트" : k === "album" ? "앨범" : "곡"}
-              </button>
-            ))}
-          </div>
-          {(view.target ?? "artist") === "artist" ? (
-            <MergeArtists onPair={(a) => setView({ type: "merge", target: "album", artist: a })} />
-          ) : (
-            <MergeTitles
-              key={`${view.target}|${view.artist ?? ""}`}
-              kind={view.target as "album" | "track"}
-              initialArtist={view.artist ?? ""}
-              onOtherKind={(k, a) => setView({ type: "merge", target: k, artist: a })}
-            />
-          )}
-        </>
-      )}
     </div>
   );
 }

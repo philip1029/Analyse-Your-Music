@@ -14,7 +14,7 @@ import { ComebackList } from "./Comeback";
 import { ReplayButton } from "./ReplayStory";
 import { FunFactCard } from "./FunFactCard";
 import { RecommendCard } from "./RecommendCard";
-import { SelectionPanel } from "./Selection";
+import { ExportPanel } from "./ExportPanel";
 import { TagDistributionCard } from "./TagCompare";
 import { RaceTab } from "./Race";
 import { DiscoveryList } from "./DiscoveryList";
@@ -676,44 +676,6 @@ function DayDetailModal({
 
 function App() {
   useTimeZone();      // 서버가 정한 시간대를 받으면 "이번 달" 같은 값을 다시 계산하려고 다시 그린다
-  const [aiPrompt, setAiPrompt] = useState<string | null>(null);
-  const [generatingPrompt, setGeneratingPrompt] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-const handleGeneratePrompt = () => {
-  setGeneratingPrompt(true);
-  setPromptNote(null);
-  const url =
-    promptPeriod && compareWithPrev
-      ? `${BASE_URL}/api/ai-prompt/period?period=${promptPeriod.kind}&anchor=${encodeURIComponent(promptPeriod.anchor)}`
-      : `${BASE_URL}/api/ai-prompt${buildQuery()}`;
-  fetch(url)
-    .then((res) => res.json())
-    .then((data) => {
-      if (data.error) {
-        setAiPrompt(null);
-        setPromptNote(data.error);
-        return;
-      }
-      setAiPrompt(data.prompt);
-      if (data.meta) {
-        setPromptNote(
-          `${data.meta.label} · ${data.meta.scrobbles.toLocaleString()}회` +
-            (data.meta.partial ? " · 기록이 일부 기간만 있어요 (일평균 위주로 비교됩니다)" : "")
-        );
-      }
-    })
-    .catch((err) => setError(err.message))
-    .finally(() => setGeneratingPrompt(false));
-};
-
-const handleCopyPrompt = () => {
-  if (!aiPrompt) return;
-  navigator.clipboard.writeText(aiPrompt);
-  setCopied(true);
-  setTimeout(() => setCopied(false), 2000);
-};
-
   const [dailyData, setDailyData] = useState<DailyPoint[]>([]);
   // 히트맵·시계·요일·월·연 그래프를 "횟수"로 볼지 "시간(곡 길이 x 횟수)"으로 볼지
   const [metric, setMetric] = useState<Metric>("plays");
@@ -783,16 +745,8 @@ const handleCopyPrompt = () => {
 
   const [dateRange, setDateRange] = useState<DateRange>(ALL_TIME);
 
-  // AI 프롬프트는 위쪽 기간 선택을 그대로 쓴다. 한 해/한 달/월~일 한 주를 고른 경우에는 직전 기간과 비교하는 프롬프트도 만들 수 있다.
-  const [compareWithPrev, setCompareWithPrev] = useState(true);
-  const [promptNote, setPromptNote] = useState<string | null>(null);
+  // 내보내기 패널(ExportPanel)이 한 해/한 달/월~일 한 주를 알아보도록 넘긴다 (직전 기간과 비교하는 프롬프트용)
   const promptPeriod = detectPeriod(dateRange);
-
-  useEffect(() => {
-    setAiPrompt(null);
-    setPromptNote(null);
-  }, [dateRange, compareWithPrev]);
-
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [hourlyData, setHourlyData] = useState<ChartPoint[]>([]);
@@ -1770,53 +1724,10 @@ const handleCopyPrompt = () => {
               ]}
             />
         <div style={{ maxWidth: 860, textAlign: "left", display: "grid", gap: "1.2rem", marginTop: "1.6rem" }}>
-          {/* 선택한 아티스트·앨범만 내보내기 */}
+          {/* 내보내기: 범위(전체·기간·선택) × 형식(CSV·AI 프롬프트) */}
           <section style={DATA_PANEL}>
-            <h2 style={DATA_TITLE}>선택한 아티스트·앨범만 내보내기</h2>
-            <SelectionPanel query={buildQuery} />
-          </section>
-
-          {/* AI 분석용 프롬프트 */}
-          <section style={DATA_PANEL}>
-            <h2 style={DATA_TITLE}>AI 분석용 프롬프트 생성</h2>
-            <p style={{ color: "#999", fontSize: "0.9rem", margin: "0 0 1rem" }}>
-              위쪽에서 고른 기간(<strong style={{ color: "CanvasText" }}>{dateRange.label}</strong>)의 청취 데이터를 정리한 프롬프트를 만들어요. 복사해서 ChatGPT나 Claude 같은 AI에게 붙여넣고 취향 분석을 물어보면 됩니다.
-            </p>
-            {promptPeriod && (
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", margin: "0 0 1rem", cursor: "pointer", fontSize: "0.9rem" }}>
-                <input type="checkbox" checked={compareWithPrev} onChange={(e) => setCompareWithPrev(e.target.checked)} />
-                {{ year: "전년과 비교", month: "직전 달과 비교", week: "직전 주와 비교" }[promptPeriod.kind]}하는 프롬프트로 만들기
-              </label>
-            )}
-            <button
-              onClick={handleGeneratePrompt}
-              disabled={generatingPrompt}
-              style={{ padding: "0.5rem 1rem" }}
-            >
-              {generatingPrompt ? "생성 중..." : "📋 프롬프트 생성"}
-            </button>
-            {promptNote && <p style={{ color: "#999", fontSize: "0.85rem", margin: "0.75rem 0 0" }}>{promptNote}</p>}
-
-            {aiPrompt && (
-              <div style={{ marginTop: "1rem" }}>
-                <textarea
-                  readOnly
-                  value={aiPrompt}
-                  style={{
-                    width: "100%",
-                    height: 400,
-                    padding: "0.75rem",
-                    fontFamily: "monospace",
-                    fontSize: "0.8rem",
-                    whiteSpace: "pre-wrap",
-                    boxSizing: "border-box",
-                  }}
-                />
-                <button onClick={handleCopyPrompt} style={{ padding: "0.5rem 1rem", marginTop: "0.5rem" }}>
-                  {copied ? "복사됨!" : "📋 클립보드에 복사"}
-                </button>
-              </div>
-            )}
+            <h2 style={DATA_TITLE}>내보내기</h2>
+            <ExportPanel query={buildQuery} rangeLabel={dateRange.label} promptPeriod={promptPeriod} />
           </section>
 
           {/* 설정 */}

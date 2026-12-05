@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BASE_URL } from "./config";
 import { LINE } from "./RankRow";
 
-// 선택한 아티스트·앨범(하나 또는 여러 개)의 기록만 CSV 로 내려받거나 AI 분석용 프롬프트로 만든다.
+// 선택한 아티스트·앨범(하나 또는 여러 개)을 담아 둔다. 내보내기(CSV·AI 프롬프트)는 ExportPanel.tsx 의 "선택" 범위가 쓴다.
 // 담은 목록은 아티스트·앨범 페이지의 "＋ 선택에 담기"와 Data 탭의 검색으로 채우고, 이 브라우저에 기억한다 (다시 열어도 남는다).
 
 export type SelItem = { kind: "artist" | "album"; name: string; artist: string | null };
@@ -55,7 +55,7 @@ export function SelectionButton({ item }: { item: SelItem }) {
     <button
       onClick={() => sel.toggle(item)}
       aria-pressed={on}
-      title={on ? "내보내기 선택에서 빼기" : "Data 탭의 '선택 내보내기'에 담기 (CSV·AI 프롬프트)"}
+      title={on ? "내보내기 선택에서 빼기" : "데이터 구역의 '내보내기'(범위: 선택)에 담기 (CSV·AI 프롬프트)"}
       style={{ padding: "0.3rem 0.8rem", fontSize: "0.85rem", fontWeight: on ? 700 : 400, border: on ? "2px solid #8884d8" : undefined }}
     >
       {on ? `✓ 선택됨 (${sel.items.length})` : "＋ 선택에 담기"}
@@ -66,16 +66,12 @@ export function SelectionButton({ item }: { item: SelItem }) {
 type Hit = { name: string; artist: string | null; count: number };
 type Summary = { items: (SelItem & { label: string; found: boolean; scrobbles: number; first_played: string | null; last_played: string | null })[]; total: { scrobbles: number; library: number; first_played: string | null; last_played: string | null } };
 
-// Data 탭의 "선택 내보내기" 패널: 검색해서 담고, 담은 항목의 요약을 보고, CSV / AI 프롬프트로 내보낸다.
-export function SelectionPanel({ query }: { query: (extra?: Record<string, string | number>) => string }) {
+// 내보내기 패널의 "선택" 범위: 검색해서 담고, 담은 항목의 요약을 본다.
+export function SelectionPicker({ query }: { query: (extra?: Record<string, string | number>) => string }) {
   const sel = useSelection();
   const [text, setText] = useState("");
   const [hits, setHits] = useState<{ artists: Hit[]; albums: Hit[] } | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [prompt, setPrompt] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"csv" | "prompt" | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const items = sel?.items ?? [];
   const body = useMemo(() => JSON.stringify({ items }), [items]);
   const range = query();                                          // "?start=…&end=…" (선택한 기간)
@@ -99,8 +95,6 @@ export function SelectionPanel({ query }: { query: (extra?: Record<string, strin
 
   // 담은 항목이나 기간이 바뀌면 요약을 새로 받는다
   useEffect(() => {
-    setPrompt(null);
-    setNote(null);
     if (!items.length) return setSummary(null);
     const ctrl = new AbortController();
     fetch(`${BASE_URL}/api/selection/summary${range}`, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: ctrl.signal })
@@ -109,35 +103,6 @@ export function SelectionPanel({ query }: { query: (extra?: Record<string, strin
       .catch(() => {});
     return () => ctrl.abort();
   }, [body, range, items.length]);
-
-  const post = useCallback((path: string) => fetch(`${BASE_URL}${path}${range}`, { method: "POST", headers: { "Content-Type": "application/json" }, body }), [body, range]);
-
-  const downloadCsv = () => {
-    setBusy("csv");
-    setNote(null);
-    post("/api/selection/csv")
-      .then(async (r) => {
-        if (!r.ok) throw new Error(await r.text());
-        const url = URL.createObjectURL(await r.blob());
-        const a = Object.assign(document.createElement("a"), { href: url, download: "analyse-your-music_selection.csv" });
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      })
-      .catch((e) => setNote(`CSV 실패: ${e.message}`))
-      .finally(() => setBusy(null));
-  };
-
-  const makePrompt = () => {
-    setBusy("prompt");
-    setNote(null);
-    post("/api/selection/prompt")
-      .then((r) => r.json())
-      .then((d) => (d.error ? setNote(d.error) : setPrompt(d.prompt)))
-      .catch((e) => setNote(`프롬프트 실패: ${e.message}`))
-      .finally(() => setBusy(null));
-  };
 
   if (!sel) return null;
   const add = (i: SelItem) => !sel.has(i) && sel.toggle(i);
@@ -154,8 +119,7 @@ export function SelectionPanel({ query }: { query: (extra?: Record<string, strin
   return (
     <div>
       <p style={{ color: "#999", fontSize: "0.85rem", margin: "0 0 0.8rem", lineHeight: 1.6 }}>
-        아티스트·앨범을 하나 또는 여러 개 담으면, 그 기록만 CSV 로 내려받거나 그것만 담은 AI 분석용 프롬프트를 만들 수 있어요. 위쪽에서 고른 기간이 그대로 적용돼요
-        (아티스트·앨범 페이지의 “＋ 선택에 담기”로도 담을 수 있어요).
+        아티스트·앨범 페이지의 “＋ 선택에 담기”로도 담을 수 있어요.
       </p>
       <input
         type="text"
@@ -206,32 +170,6 @@ export function SelectionPanel({ query }: { query: (extra?: Record<string, strin
               {summary.total.library ? ((summary.total.scrobbles / summary.total.library) * 100).toFixed(1) : "0"}%
             </p>
           )}
-        </div>
-      )}
-
-      <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "1rem" }}>
-        <button onClick={downloadCsv} disabled={!items.length || busy !== null} style={{ padding: "0.5rem 1rem" }}>
-          {busy === "csv" ? "만드는 중..." : "⬇️ CSV 내려받기"}
-        </button>
-        <button onClick={makePrompt} disabled={!items.length || busy !== null} style={{ padding: "0.5rem 1rem" }}>
-          {busy === "prompt" ? "생성 중..." : "📋 AI 프롬프트 만들기"}
-        </button>
-      </div>
-      {note && <p style={{ color: "#d66", fontSize: "0.85rem", margin: "0.6rem 0 0" }}>{note}</p>}
-      {prompt && (
-        <div style={{ marginTop: "1rem" }}>
-          <textarea readOnly value={prompt} style={{ width: "100%", height: 360, padding: "0.75rem", fontFamily: "monospace", fontSize: "0.8rem", whiteSpace: "pre-wrap", boxSizing: "border-box" }} />
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(prompt).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
-            style={{ padding: "0.5rem 1rem", marginTop: "0.5rem" }}
-          >
-            {copied ? "복사됨!" : "📋 클립보드에 복사"}
-          </button>
         </div>
       )}
     </div>

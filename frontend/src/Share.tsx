@@ -931,11 +931,21 @@ export function ShareProvider({ children }: { children: ReactNode }) {
 
 export const useShare = () => useContext(ShareContext);
 
-export function ShareButton({ spec, label = "🖼 공유 이미지", title = "이미지로 저장" }: { spec: ShareSpec; label?: string; title?: string }) {
+// 공유 버튼의 아이콘은 모두 이것 하나다 (상자에서 화살표가 올라가는 모양). 호출하는 쪽 label 앞의 "🖼 " 은 떼고 쓴다.
+export function ShareIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <path d="M8 10V2M5.2 4.6 8 1.8l2.8 2.8M3 7.5V13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7.5" />
+    </svg>
+  );
+}
+
+export function ShareButton({ spec, label = "공유 이미지", title = "이미지로 저장" }: { spec: ShareSpec; label?: string; title?: string }) {
   const open = useShare();
   return (
-    <button onClick={() => open(spec)} title={title} style={{ padding: "0.3rem 0.8rem", fontSize: "0.85rem" }}>
-      {label}
+    <button onClick={() => open(spec)} title={title} style={{ padding: "0.3rem 0.8rem", fontSize: "0.85rem", display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+      <ShareIcon />
+      {label.replace(/^🖼\s*/, "")}
     </button>
   );
 }

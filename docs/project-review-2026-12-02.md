@@ -33,7 +33,8 @@
 | `install-deps`·`debug/empty-album` 엔드포인트 제거 (설정 화면의 "의존 모듈 설치" 버튼 포함), `update-apply` 쓰기 보호 확인 | ✅ 두 엔드포인트와 `deps_install.py` 삭제. `update-apply` 는 POST 전용이고 다른 사이트·낯선 Host 요청은 핸들러 전에 막힌다는 걸 테스트로 고정 | `backend/app/main.py`, `frontend/src/App.tsx`, `tests/test_endpoint_protection.py` |
 | `cache/invalidate-aliases` 정리 | ✅ 엔드포인트와 데이터 구역 버튼을 없애고 `scripts/invalidate_alias_cache.py` 로 옮김 (기본 dry-run, `--apply`, `--json`) | `backend/app/lastfm/client.py`, `scripts/invalidate_alias_cache.py`, `tests/test_invalidate_alias_cache.py` |
 | 곡·앨범·아티스트 상세를 어디서나 같은 방법으로 열기 (기능 통합 S1·S2) | ✅ 공용 `openDetail`(React context) 하나, 상세는 오른쪽 서랍(폰은 전체 화면 시트), 주소 해시로 뒤로 가기·새로고침. 순위·Top·검색·추천·발견·다시 듣기·취향 태그 표에 더해 청취 스타일·연대별·레이스(일시정지 중)·Replay(서랍이 Replay 위에 뜸)·Did you know?(서버가 준 `refs`)에서도 열린다. 이정표 카드(숫자뿐)와 기록 정리 도구 안의 이름(S4 에서 옮길 때)은 제외 | `frontend/src/detail.tsx`·`DetailDrawer.tsx`·`DetailViews.tsx`, `StyleCard.tsx`·`DecadeCard.tsx`·`Race.tsx`·`ReplayStory.tsx`·`FunFactCard.tsx`, `backend/app/analysis/fun_facts.py`, `tests/test_fun_facts.py`, `docs/layout-restructure-plan.md` |
-| 기능 통합의 나머지(상세 정보 추가, 기록 정리·내보내기 통합, 요약 구역 정리), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md`, `docs/layout-restructure-plan.md` |
+| 상세에 정보 더하기 + MusicBrainz 링크 (기능 통합 S3) | ✅ `/api/library/*` 에 필드만 추가: 올해·작년 재생과 순위, 가장 많이 들은 날, 다시 돌아온 시점, 요일·시간 분포, 출처, 장르 태그, 발매 연도, 앨범 길이·곡 비중·전곡 청취 하한. 캐시 읽기만(새 외부 호출 없음), 값이 없으면 칸을 숨김. 공용 `mbLink` 로 MusicBrainz 바로가기(MBID 캐시가 없어 지금은 검색). 같이 고침: 고유 아티스트 수가 빈 아티스트 때문에 요약 카드(1,485)와 이정표(1,486)에서 달랐음 → `keys.unique_artists` 로 통일 | `backend/app/analysis/detail_extra.py`·`library.py`·`keys.py`·`main.py`·`ai_prompt.py`, `frontend/src/MbLink.tsx`·`DetailViews.tsx`·`AlbumRegistry.tsx`, `tests/test_detail_extra.py`·`test_unique_artists.py`, `tests/golden/tz_seoul.json` |
+| 기능 통합의 나머지(기록 정리·내보내기 통합, 요약 구역 정리), Apple-only(중점 C) | ⏳ | 남은 작업 목록·작업별 프롬프트: `docs/handoff.md`, `docs/layout-restructure-plan.md` |
 
 ---
 

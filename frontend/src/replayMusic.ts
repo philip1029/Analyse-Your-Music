@@ -6,7 +6,7 @@ export type Music = { artist: string; track: string; album?: string | null };   
 
 const STORE_KEY = "aym-replay-music";
 const VOLUME = 0.5;
-const FADE_MS = 700;
+const FADE_MS = 400;               // 곡이 바뀔 때 앞 곡이 줄고 새 곡이 커지는 시간 (길면 넘어가는 게 굼뜨게 느껴진다)
 
 export const musicKey = (m?: Music | null) => (m ? `${m.artist}\t${m.track}` : "");
 
@@ -44,6 +44,32 @@ export function previewUrl(m: Music): Promise<string | null> {
 }
 
 type Fading = HTMLAudioElement & { _fade?: number };
+
+// 곡 파일을 미리 받아 둔다: 슬라이드가 바뀐 뒤에 받기 시작하면 소리가 늦게 나온다.
+const audios = new Map<string, Fading>();
+function audioFor(url: string): Fading {
+  let a = audios.get(url);
+  if (!a) {
+    a = new Audio();
+    a.preload = "auto";
+    a.loop = true;
+    a.src = url;
+    audios.set(url, a);
+  }
+  return a;
+}
+export function warmMusic(m: Music) {
+  previewUrl(m).then((u) => u && audioFor(u));
+}
+export function releaseMusic() {                       // Replay 를 닫을 때: 받아 둔 곡을 모두 멈추고 버린다
+  audios.forEach((a) => {
+    window.clearInterval(a._fade);
+    a.pause();
+    a.removeAttribute("src");
+    a.load();
+  });
+  audios.clear();
+}
 function fadeTo(a: Fading, to: number, done?: () => void) {
   window.clearInterval(a._fade);
   const from = a.volume;
@@ -59,47 +85,109 @@ function fadeTo(a: Fading, to: number, done?: () => void) {
   }, 40);
 }
 
-// 지금 틀고 있는 곡을 돌려준다 (못 틀면 null). hold = 길게 눌러 멈춘 동안.
-export function useReplayMusic(music: Music | undefined, on: boolean, hold: boolean): Music | null {
-  const cur = useRef<Fading | null>(null);
+// 지금 틀고 있는 곡과, 브라우저가 자동 재생을 막았는지를 돌려준다. hold = 길게 눌러 멈춘 동안.
+// music 이 없으면(정해진 곡이 없는 슬라이드) 지금 곡을 끊지 않고 이어 간다. 곡을 고르는 건 ReplayStory 의 useSlideMusic.
+// 자동 재생이 막히면(Safari 등은 클릭 직후가 아니면 소리를 못 낸다) 곡을 보류해 두고 다음에 화면을 누르거나 키를 누르는 순간 바로 튼다.
+export function useReplayMusic(music: Music | undefined, on: boolean, hold: boolean): { now: Music | null; blocked: boolean } {
+  const cur = useRef<{ key: string; audio: Fading } | null>(null);
+  const gen = useRef(0);
   const holdRef = useRef(hold);
   holdRef.current = hold;
+  const pending = useRef<{ m: Music; url: string } | null>(null);
   const [now, setNow] = useState<Music | null>(null);
+  const [blocked, setBlocked] = useState(false);
   const key = on ? musicKey(music) : "";
 
-  useEffect(() => {
+  // 곡을 튼다 (성공하면 true). 앞 곡은 서서히 줄인다.
+  const begin = async (m: Music, url: string): Promise<boolean> => {
+    const mk = musicKey(m);
+    if (cur.current?.key === mk) return true;              // 이미 그 곡을 틀고 있다
+    const my = ++gen.current;
+    const a = audioFor(url);
+    window.clearInterval(a._fade);
+    try {
+      a.currentTime = 0;
+    } catch {
+      /* 아직 받는 중이면 처음부터 재생된다 */
+    }
+    a.volume = 0;
+    try {
+      await a.play();
+    } catch {
+      return false;                                         // 자동 재생이 막혔다
+    }
+    if (my !== gen.current) {
+      a.pause();
+      return true;
+    }
+    const old = cur.current;
+    cur.current = { key: mk, audio: a };
+    if (old && old.audio !== a) fadeTo(old.audio, 0, () => old.audio.pause());
+    setNow(m);
+    if (holdRef.current) a.pause();
+    else fadeTo(a, VOLUME);
+    return true;
+  };
+
+  const stop = () => {
+    gen.current++;
+    pending.current = null;
+    setBlocked(false);
     const old = cur.current;
     cur.current = null;
-    if (old) fadeTo(old, 0, () => old.pause());
+    if (old) fadeTo(old.audio, 0, () => old.audio.pause());
     setNow(null);
+  };
+
+  useEffect(() => {
+    if (!on) stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on]);
+
+  useEffect(() => {
     if (!key || !music) return;
     let cancelled = false;
-    previewUrl(music).then((url) => {
+    (async () => {
+      const url = await previewUrl(music);
       if (cancelled || !url) return;
-      const a: Fading = new Audio(url);
-      a.loop = true;
-      a.volume = 0;
-      a.play()
-        .then(() => {
-          if (cancelled) {
-            a.pause();
-            return;
-          }
-          cur.current = a;
-          setNow(music);
-          if (holdRef.current) a.pause();
-          else fadeTo(a, VOLUME);
-        })
-        .catch(() => {});                              // 브라우저가 자동 재생을 막으면 조용히 건너뛴다
-    });
+      if (await begin(music, url)) {
+        pending.current = null;
+        setBlocked(false);
+      } else if (!cancelled) {
+        pending.current = { m: music, url };
+        setBlocked(true);
+      }
+    })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
+  // 막혔을 때: 사용자가 화면을 누르거나 키를 누르는 순간(= 재생이 허용되는 순간) 보류해 둔 곡을 튼다
   useEffect(() => {
-    const a = cur.current;
+    if (!blocked) return;
+    const retry = () => {
+      const p = pending.current;
+      if (!p) return;
+      begin(p.m, p.url).then((ok) => {
+        if (ok && pending.current === p) {
+          pending.current = null;
+          setBlocked(false);
+        }
+      });
+    };
+    window.addEventListener("pointerdown", retry);
+    window.addEventListener("keydown", retry);
+    return () => {
+      window.removeEventListener("pointerdown", retry);
+      window.removeEventListener("keydown", retry);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocked]);
+
+  useEffect(() => {
+    const a = cur.current?.audio;
     if (!a) return;
     if (hold) a.pause();
     else if (a.paused) a.play().catch(() => {});
@@ -107,14 +195,11 @@ export function useReplayMusic(music: Music | undefined, on: boolean, hold: bool
 
   useEffect(
     () => () => {
-      const a = cur.current;
-      if (a) {
-        window.clearInterval(a._fade);
-        a.pause();
-      }
+      gen.current++;
       cur.current = null;
+      releaseMusic();
     },
     [],
   );
-  return now;
+  return { now, blocked };
 }

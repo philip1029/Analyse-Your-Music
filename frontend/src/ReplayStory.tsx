@@ -10,7 +10,7 @@ import { Num, StaticMotion, stagger } from "./motion";
 import { crossedMilestones } from "./milestoneRules";
 import { ShareButton, cover, coverUrl, imageSrc } from "./Share";
 import { makeZip } from "./zip";
-import { musicKey, previewUrl, readMusicOn, saveMusicOn, useReplayMusic, type Music } from "./replayMusic";
+import { musicKey, previewUrl, readMusicOn, saveMusicOn, useReplayMusic, warmMusic, type Music } from "./replayMusic";
 
 // 연말 리플레이 스토리: 한 해의 기록을 전체 화면 슬라이드로 넘겨 본다 (인스타그램 스토리·Apple Music 리플레이식: 한 색 배경 · 큰 문장 · 아래에 번지는 아트워크).
 // 마지막 장에서 모든 슬라이드를 1080x1920 PNG 로 한 번에 저장(ZIP)할 수 있다.
@@ -32,6 +32,7 @@ type Data = {
   stats: Stats | null;
   top: Record<Cat3, Top[]>;
   lists: Record<Cat3, Top[]>;              // 1~10위 (들은 시간 포함, 재생 횟수 순)
+  musicPool: Top[];                        // 배경 음악 후보: 올해 많이 들은 노래 40곡 (한 번 나온 곡은 다시 안 쓰므로 넉넉히)
   timeTop: Record<Cat3, Top[]>;            // 들은 시간 순 (Apple 처럼 시간으로 본 1위를 같이 보여 주려고)
   details: Partial<Record<Cat3, Detail>>;
   leaders: Leader[];                       // 달마다 1위 아티스트
@@ -44,7 +45,7 @@ type Data = {
   newArtistsByMonth: number[] | null;      // 그 해 1~12월에 처음 만난 아티스트 수
   isFirstYear: boolean;
 };
-type Slide = { key: string; tint: string; node: ReactNode; art?: ReactNode; plainArt?: boolean; music?: Music };       // music = 이 슬라이드에서 깔 배경 곡
+type Slide = { key: string; tint: string; node: ReactNode; art?: ReactNode; plainArt?: boolean; musics?: Music[] };       // musics = 이 슬라이드의 아티스트·앨범·곡과 관련된 배경 곡 후보 (먼저 나온 것 우선)
 
 const pct = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 1000) / 10 : 0);
 const hourKo = (h: number) => (h === 0 ? "자정" : h === 12 ? "정오" : `${h < 12 ? "오전" : "오후"} ${h % 12}시`);
@@ -71,7 +72,7 @@ async function loadYear(year: number): Promise<Data> {
   const r = q(year);
   const top = (c: string, metric: string, limit: number) => getJson<{ results: Top[] }>(`/api/music/top?category=${c}&limit=${limit}&metric=${metric}&${r}`).then((d) => d?.results ?? []);
   const list = (c: string) => getJson<{ items: Top[] }>(`/api/library/list?category=${c}&limit=10&with_seconds=true&${r}`).then((d) => d?.items ?? []);
-  const [time, stats, artist, album, track, lA, lB, lT, tA, tB, tT, months, hoursApi, tags, disc, leaders, allTimeTop, prevStats, endStats, prevTime, endTime] = await Promise.all([
+  const [time, stats, artist, album, track, lA, lB, lT, pool, tA, tB, tT, months, hoursApi, tags, disc, leaders, allTimeTop, prevStats, endStats, prevTime, endTime] = await Promise.all([
     getJson<TimeSummary>(`/api/time/summary?${r}`),
     getJson<Stats>(`/api/stats?${r}`),
     top("artist", "plays", 5),
@@ -80,6 +81,7 @@ async function loadYear(year: number): Promise<Data> {
     list("artist"),
     list("album"),
     list("track"),
+    top("track", "plays", 40),
     top("artist", "time", 3),
     top("album", "time", 3),
     top("track", "time", 3),
@@ -147,6 +149,7 @@ async function loadYear(year: number): Promise<Data> {
     time, stats,
     top: { artist, album, track },
     lists: { artist: lA, album: lB, track: lT },
+    musicPool: pool,
     timeTop: { artist: tA, album: tB, track: tT },
     details: { ...(dA ? { artist: dA } : {}), ...(dB ? { album: dB } : {}), ...(dT ? { track: dT } : {}) },
     leaders: leaders?.leaders ?? [],
@@ -737,35 +740,107 @@ function buildSlides(year: number, d: Data, tints: Record<string, string>, parti
   return out;
 }
 
-// 슬라이드마다 깔 곡을 정한다 (규칙): 1위 노래·앨범·아티스트 슬라이드는 그 항목의 곡, 나머지는 올해 많이 들은 노래를 차례로 돌려 쓴다.
-// 바로 앞 슬라이드와 같은 곡이 되면 건너뛰어 곡이 바뀌는 느낌을 지킨다.
+// 슬라이드마다 "자기 곡 후보"를 정한다 (규칙): 슬라이드에 아티스트·앨범·곡 정보가 있으면 그 항목과 관련된 곡들(많이 들은 순).
+// 정보가 없는 슬라이드(달성 기록 등)는 비워 두고, 실제로 틀 곡은 useSlideMusic 이 정한다.
 function assignMusic(slides: Slide[], d: Data) {
-  const tracks = d.lists.track.filter((t) => t.artist);
+  const pool = d.musicPool.filter((t) => t.artist);
   const asMusic = (t?: Top | null): Music | undefined => (t && t.artist ? { artist: t.artist, track: t.name, album: t.album } : undefined);
-  const byArtist = (name?: string | null) => asMusic(name ? tracks.find((t) => t.artist === name) : undefined);
-  let rot = 0;
-  let prev = "";
+  const dedupe = (list: (Music | undefined)[]) => {
+    const seen = new Set<string>();
+    return list.filter((m): m is Music => !!m && !seen.has(musicKey(m)) && !!seen.add(musicKey(m)));
+  };
+  const byArtist = (...names: (string | null | undefined)[]) => names.flatMap((n) => pool.filter((t) => n && t.artist === n).map(asMusic));
+  const byAlbum = (...albums: Top[]) => albums.flatMap((al) => pool.filter((t) => t.album && t.album === al.name && t.artist === al.artist).map(asMusic));
+  const topArtist = d.top.artist[0]?.name;
+  const topAlbum = d.top.album[0];
+  const albumTop = d.details.album?.topTrack;
+  const albumFirst: Music | undefined = albumTop && topAlbum?.artist ? { artist: topAlbum.artist, track: albumTop.name, album: topAlbum.name } : undefined;
+  const leaderNames = [...d.leaders.reduce((m, l) => m.set(l.name, (m.get(l.name) ?? 0) + 1), new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
   for (const s of slides) {
-    let m: Music | undefined;
-    if (s.key.startsWith("track")) m = asMusic(d.top.track[0]);
-    else if (s.key.startsWith("album")) {
-      const al = d.top.album[0];
-      const tt = d.details.album?.topTrack;
-      m = tt && al?.artist ? { artist: al.artist, track: tt.name, album: al.name } : undefined;
-    } else if (s.key.startsWith("artist") || s.key === "time") m = byArtist(d.top.artist[0]?.name);
-    else if (s.key === "alltime") m = byArtist(d.allTime?.name);
-    if (!m && tracks.length) {
-      for (let tries = 0; tries < tracks.length; tries++) {
-        const c = asMusic(tracks[rot++ % tracks.length]);
-        if (c && musicKey(c) !== prev) {
-          m = c;
-          break;
-        }
-      }
-    }
-    s.music = m;
-    prev = musicKey(m);
+    let list: (Music | undefined)[] = [];
+    if (s.key.startsWith("track")) list = s.key === "track" ? d.top.track.map(asMusic) : d.lists.track.map(asMusic);
+    else if (s.key.startsWith("album")) list = s.key === "album" ? [albumFirst, ...byAlbum(...(topAlbum ? [topAlbum] : []))] : [...byAlbum(...d.lists.album)];
+    else if (s.key.startsWith("artist")) list = s.key === "artist" ? byArtist(topArtist) : byArtist(...d.lists.artist.map((a) => a.name));
+    else if (s.key === "time") list = byArtist(topArtist);
+    else if (s.key === "alltime") list = byArtist(d.allTime?.name);
+    else if (s.key === "leaders") list = byArtist(...leaderNames);
+    else if (s.key === "summary") list = [...byArtist(topArtist), albumFirst, ...d.top.track.map(asMusic)];
+    const m = dedupe(list);
+    if (m.length) s.musics = m;
   }
+}
+
+// 곡을 정한다 (뒤로 돌아가도 같은 곡이 나오게 한 번에 정해 둔다).
+// 1단계: 아티스트·앨범·곡 정보가 있는 슬라이드부터. 하나의 곡·앨범·아티스트가 주인공인 슬라이드를 먼저(곡 → 앨범 → 아티스트), 나머지를 슬라이드 순서대로 배정한다.
+//        관련 곡 중 Deezer 에 있고 아직 안 나온 첫 곡. 주인공 슬라이드는 그런 곡이 없으면 이미 나온 곡이라도 다시 쓴다 (슬라이드 내용과 곡이 어긋나는 것보다 낫다).
+// 2단계: 남은 슬라이드는 올해 많이 들은 곡 후보에서 다음으로 안 쓴 곡. 한 번 나온 곡은 다시 쓰지 않고, 쓸 곡이 없으면 null(지금 곡이 이어진다).
+const HERO_RANK: Record<string, number> = { track: 0, album: 1, artist: 2 };
+const MAX_TRIES = 6;                               // 슬라이드 하나에서 Deezer 에 물어보는 후보 곡 수 (처음 여는 해는 못 찾는 곡마다 시간이 걸려서 상한을 둔다)
+function useSlideMusic(slides: Slide[], candidates: Music[]): Record<string, Music | null> {
+  const [assigned, setAssigned] = useState<Record<string, Music | null>>({});
+  const plan = slides.map((x) => `${x.key}\t${(x.musics ?? []).map(musicKey).join("|")}`).join("\n");        // 슬라이드 모양(배경색 등)이 바뀌어도 곡 배정은 다시 하지 않는다
+  useEffect(() => {
+    setAssigned({});
+    if (slides.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      const used = new Set<string>();
+      const out: Record<string, Music | null> = {};
+      const playable = async (m: Music) => !!(await previewUrl(m));
+      const fresh = async (m: Music) => !used.has(musicKey(m)) && playable(m);
+      const take = (s: Slide, m: Music | null) => {
+        if (m) {
+          used.add(musicKey(m));
+          warmMusic(m);                            // 곡 파일을 미리 받아 둔다
+        }
+        out[s.key] = m;
+        setAssigned({ ...out });
+      };
+      const rank = (x: Slide) => HERO_RANK[x.key] ?? 3;
+      const order = slides.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map((e) => e.x);
+      const rest: Slide[] = [];
+      for (const s of order) {                     // 1단계
+        let chosen: Music | null = null;
+        for (const m of (s.musics ?? []).slice(0, MAX_TRIES)) {
+          if (await fresh(m)) {
+            chosen = m;
+            break;
+          }
+          if (cancelled) return;
+        }
+        if (!chosen && rank(s) < 3) {              // 주인공 슬라이드: 이미 나온 곡이라도 그 슬라이드의 곡을 쓴다
+          for (const m of (s.musics ?? []).slice(0, MAX_TRIES)) {
+            if (await playable(m)) {
+              chosen = m;
+              break;
+            }
+          }
+        }
+        if (cancelled) return;
+        if (chosen) take(s, chosen);
+        else rest.push(s);
+      }
+      let next = 0;
+      for (const s of slides.filter((x) => rest.includes(x))) {        // 2단계 (슬라이드 순서대로)
+        let chosen: Music | null = null;
+        while (next < candidates.length) {
+          const c = candidates[next++];
+          if (await fresh(c)) {
+            chosen = c;
+            break;
+          }
+          if (cancelled) return;
+        }
+        if (cancelled) return;
+        take(s, chosen);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan, candidates]);
+  return assigned;
 }
 
 // ── 모든 슬라이드를 이미지로 한 번에 저장 ───────────────────────────
@@ -997,19 +1072,9 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
   }, [next, prev, onClose, picking]);
 
   const slide = slides[index];
-  const playing = useReplayMusic(slide?.music, musicOn, paused || picking);
-  useEffect(() => {                                   // 곡 주소를 미리 받아 둔다 (차례로, 서버가 Deezer 를 천천히 부르게)
-    let cancelled = false;
-    (async () => {
-      for (const m of new Map(slides.filter((x) => x.music).map((x) => [musicKey(x.music), x.music!])).values()) {
-        if (cancelled) return;
-        await previewUrl(m);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [slides]);
+  const candidates = useMemo<Music[]>(() => (data?.musicPool ?? []).filter((t) => t.artist).map((t) => ({ artist: t.artist!, track: t.name, album: t.album })), [data]);
+  const assigned = useSlideMusic(slides, candidates);
+  const { now: playing, blocked: musicBlocked } = useReplayMusic(slide ? assigned[slide.key] ?? undefined : undefined, musicOn, paused || picking);
   const tapZone = (dir: "prev" | "next") => (e: React.MouseEvent) => {
     e.stopPropagation();
     if (Date.now() - pressedAt.current > 300) return;     // 길게 누른 것(멈춤)은 이동으로 치지 않는다
@@ -1060,7 +1125,8 @@ export function ReplayStory({ year, onClose }: { year: number; onClose: () => vo
         >
           ♪
         </button>
-        {musicOn && playing && <div className="aym-story-nowplaying">♪ {playing.track} · {playing.artist}</div>}
+        {musicOn && musicBlocked && <div className="aym-story-nowplaying">♪ 화면을 한 번 누르면 음악이 나와요</div>}
+        {musicOn && !musicBlocked && playing && <div className="aym-story-nowplaying">♪ {playing.track} · {playing.artist}</div>}
 
         {!data ? (
           <SlideView key="loading" year={year} slide={{ key: "loading", tint: "#4b4b56", node: <div className="aym-story-text" style={{ opacity: 0.8 }}>한 해의 기록을 모으는 중…</div> }} />

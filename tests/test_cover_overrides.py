@@ -168,6 +168,30 @@ class AlbumArtFallbackTest(unittest.TestCase):
         r, asked = self.run_endpoint("nobody")
         self.assertEqual((r["url"], asked), (None, ["Lia", "VISUAL ARTS / Key"]))
 
+    def test_album_spelling_differences_are_ignored_when_finding_the_main_artist(self):
+        from app import main
+        df = pd.DataFrame({"artist": ["riya"] * 4 + ["茶太 & VISUAL ARTS / Key"] * 2, "album": ["メグメル / だんご大家族"] * 4 + ["メグメル/だんご大家族"] * 2})
+        asked = []
+
+        def fake(artist, album, key=None, mb=None):
+            asked.append((artist, album))
+            return {"url": None, "cached": True}
+
+        def override(kind, artist, album=None):
+            return "/api/cover-file/x.jpg" if artist == "riya" else None
+
+        with mock.patch.object(main, "get_album_art", fake), mock.patch.object(main, "get_filtered_df", return_value=df), \
+                mock.patch.object(main.cover_overrides, "get_url", override):
+            r = main.album_art("茶太 & VISUAL ARTS / Key", "メグメル/だんご大家族")
+        self.assertEqual(r["url"], "/api/cover-file/x.jpg")
+
+    def test_different_albums_are_not_mixed_up(self):
+        from app import main
+        df = pd.DataFrame({"artist": ["riya"] * 4 + ["B"] * 2, "album": ["Sora"] * 4 + ["Umi"] * 2})
+        with mock.patch.object(main, "get_album_art", lambda *a, **k: {"url": None, "cached": True}), mock.patch.object(main, "get_filtered_df", return_value=df), \
+                mock.patch.object(main.cover_overrides, "get_url", lambda k, a, b=None: "x" if a == "riya" else None):
+            self.assertIsNone(main.album_art("B", "Umi")["url"])
+
     def test_uses_a_cover_cached_under_the_name_before_a_merge(self):
         from app import main
         df = pd.DataFrame({"artist": ["Beenzino"] * 3, "album": ["Up All Night"] * 3})

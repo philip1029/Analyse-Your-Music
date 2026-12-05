@@ -25,6 +25,7 @@ from app.analysis.period_report import build_range_report
 from app.analysis.overview_cards import build_overview_cards
 from app.lastfm.artist_art import get_artist_art
 from app.lastfm.track_preview import get_track_preview
+from app.lastfm.durations import norm
 from app.analysis.validation import validate_csv
 from app.analysis.filters import filter_by_date_range
 from app.analysis.keys import unique_count, resolve_all
@@ -1536,13 +1537,17 @@ def album_art(artist: str = "", album: str = ""):
     # 곡 화면은 곡을 부른 아티스트(예: Lia)로 묻지만 앨범은 다른 이름(VISUAL ARTS / Key)으로 등록돼 있을 수 있다 → 그 앨범을 가장 많이 들은 아티스트로 한 번 더
     df = get_filtered_df(None, None)
     if df is not None and "album" in df and "artist" in df:
-        main = df.loc[df["album"] == album, "artist"].value_counts()
+        # 앨범 이름은 띄어쓰기·기호 차이("A/B" 와 "A / B")를 무시하고 같은 앨범으로 본다 (정규화해서 같을 때만)
+        want = norm(album)
+        same = [a for a in df["album"].dropna().unique() if norm(a) == want]
+        main = df.loc[df["album"].isin(same), "artist"].value_counts()
         main = [a for a in main.index if a and a != artist]
         if main:
             manual = cover_overrides.get_url("album", main[0], album)
             if manual:
                 return {"url": manual, "cached": True, "source": "manual"}
-            alt = get_album_art(main[0], album, key)
+            spelled = df.loc[(df["artist"] == main[0]) & df["album"].isin(same), "album"].mode()
+            alt = get_album_art(main[0], spelled.iloc[0] if len(spelled) else album, key)
             if alt.get("url"):
                 return alt
     # 아티스트를 병합해서 이름이 바뀐 앨범: 병합 전 이름으로 이미 찾아 둔 커버가 있으면 그것을 쓴다 (캐시만 본다, 네트워크 없음)

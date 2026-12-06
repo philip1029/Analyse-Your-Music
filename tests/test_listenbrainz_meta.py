@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from app import listenbrainz_meta as lbm  # noqa: E402
+from app import album_tags, listenbrainz_meta as lbm  # noqa: E402
 from app.lastfm import album_art, client  # noqa: E402
 from app.lastfm import durations as dur  # noqa: E402
 
@@ -81,6 +81,9 @@ class FillTest(unittest.TestCase):
             p = mock.patch.object(target, "CACHE_DIR", value)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(album_tags, "CACHE_PATH", base / "album_tags.json")      # 앨범 태그 캐시도 진짜 backend/cache 를 건드리지 않게
+        p.start()
+        self.addCleanup(p.stop)
         self.data = base
         self.calls = []
 
@@ -163,6 +166,9 @@ class ScriptTest(unittest.TestCase):
             p = mock.patch.object(target, "CACHE_DIR", value)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(album_tags, "CACHE_PATH", base / "album_tags.json")      # 앨범 태그 캐시도 진짜 backend/cache 를 건드리지 않게
+        p.start()
+        self.addCleanup(p.stop)
         self.data = base / "data"
         self.seen = []
 

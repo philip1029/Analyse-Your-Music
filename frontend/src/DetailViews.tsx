@@ -9,6 +9,8 @@ import { RymLink } from "./RymLink";
 import { ShareButton } from "./Share";
 import { HeartButton } from "./Favorites";
 import { SelectionButton } from "./Selection";
+import { TopsterAddButton } from "./Topster";
+import { MbidEditor } from "./MbidFix";
 import { CAT } from "./theme";
 import { CoverEditor, type CoverTarget } from "./CoverFix";
 import type { DetailTarget } from "./detail";
@@ -340,9 +342,11 @@ export function AlbumView({
           </button>
         )}
         <SelectionButton item={{ kind: "album", name: data.name, artist: data.artist }} />
+        <TopsterAddButton artist={data.artist} album={data.name} />
         <ShareButton spec={{ kind: "album", name: data.name, artist: data.artist }} />
       </div>
       {editing && <CoverEditor target={editing} onClose={() => setEditing(null)} onSaved={() => setCoverVersion((v) => v + 1)} />}
+      {data.artist && <MbidEditor artist={data.artist} album={data.name} onChanged={() => setCoverVersion((v) => v + 1)} />}
       <div style={{ display: "flex", gap: "1rem 2rem", flexWrap: "wrap", margin: "1.2rem 0" }}>
         <Stat title="Scrobbles" value={data.scrobbles} />
         <Stat title="Time" value={fmtHM(data.seconds)} />

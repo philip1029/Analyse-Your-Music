@@ -368,3 +368,15 @@ a { color: inherit; }
 
 /* 문장 해설: 구역 중간에 들어가는 작은 크기 */
 .aym-lede.xs { font-size: clamp(1.15rem, 2.4vw, 1.5rem); line-height: 1.45; letter-spacing: -0.03em; margin-top: 0; }
+
+/* ═════════════ 탑스터 ═════════════ */
+.tp-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; margin-top: 8px; }
+.tp-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tp-stage { position: relative; width: 100%; border-radius: 6px; overflow: hidden; background: var(--surface); }
+.tp-stage canvas { display: block; width: 100%; height: auto; }
+.tp-cell { position: absolute; padding: 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.tp-cell:hover { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: -2px; }
+.tp-cell.sel { outline: 3px solid var(--key); outline-offset: -3px; }
+@media (max-width: 900px) {
+  .tp-wrap { grid-template-columns: minmax(0, 1fr); }
+}

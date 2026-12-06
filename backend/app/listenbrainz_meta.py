@@ -15,12 +15,14 @@ MusicBrainz 에서 이름으로 검색해 맞추는 것(app/musicbrainz.py)보�
   - 곡 길이 → data/track_durations.json (src "listenbrainz-mb")
   - 앨범 커버 → backend/cache/albums (src "listenbrainz", Cover Art Archive 이미지 주소)
   - 장르 태그 → backend/cache/artists (MusicBrainz 장르가 있으면 장르, 없으면 태그를 0~100 척도로)
+  - 앨범 장르 태그 → backend/cache/album_tags.json (release group 의 태그, 같은 규칙. app/album_tags.py)
 """
 
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from app import album_tags
 from app.album_years import album_variants
 from app.lastfm import album_art, client
 from app.lastfm import durations as dur
@@ -180,4 +182,52 @@ def fill_tags(collected: Collected, request) -> int:
             for name in names_by_mbid.get(mbid, []):   # 응답에 없는 아티스트는 저장하지 않는다 (MusicBrainz 검색에 맡긴다)
                 client._write_cache(client._cache_path(name), artist_tags(info))
                 saved += 1
+    return saved
+
+
+def album_tag_list(info: dict) -> list[dict]:
+    """release group 메타데이터 응답의 앨범 태그 → [{"name", "count"}] (MusicBrainz 장르가 있으면 그것만, 0~100 척도). 아티스트 태그(tag.artist)는 쓰지 않는다."""
+    tags = [t for t in ((info.get("tag") or {}).get("release_group") or []) if t.get("tag")]
+    genres = [t for t in tags if t.get("genre_mbid")]
+    return scale_tags([{"name": t["tag"], "count": t.get("count", 0)} for t in (genres or tags)], album_tags.TAG_LIMIT)
+
+
+def fill_album_tags(collected: Collected, request, path=None, now=None) -> int:
+    """
+    앨범 장르 태그를 받아 album_tags 캐시에 채운다. 이미 태그를 아는 앨범은 건드리지 않는다.
+    앨범 이름은 fill_covers 와 같은 규칙(정규화해서 같을 때만)으로 확인하고, 이름이 맞는 release group 중 표가 가장 많은 것을 쓴다.
+    응답에 없거나 이름이 안 맞는 앨범은 저장하지 않는다 (다음에 다시). 받은 앨범은 태그가 없어도 "없음"으로 남긴다.
+    """
+    path = path or album_tags.CACHE_PATH
+    stamp = int(now or time.time())
+    cache = album_tags.load_cache(path)
+    todo = {key: votes for key, votes in collected.albums.items() if album_tags.needs_fetch(cache.get(album_tags.cache_key(*key)), stamp)}
+    if not todo:
+        return 0
+    groups = {}
+    saved = 0
+
+    def store() -> None:
+        nonlocal saved
+        for (artist, album), votes in todo.items():
+            wanted = {norm(v) for v in album_variants(album)}
+            for rg, _ in votes.most_common():
+                info = groups.get(rg) or {}
+                name = (info.get("release_group") or {}).get("name") or ""
+                if not ({norm(v) for v in album_variants(name)} & wanted - {""}):
+                    continue
+                cache[album_tags.cache_key(artist, album)] = {"tags": album_tag_list(info), "src": "listenbrainz", "fetched_at": stamp}
+                saved += 1
+                break                                   # 이름이 맞는 것 중 표가 가장 많은 것만 본다
+        if saved:
+            album_tags.save_cache(cache, path)
+
+    try:
+        for batch in _chunks(sorted({rg for votes in todo.values() for rg in votes}), RELEASE_GROUP_BATCH):
+            data = request("GET", API + "metadata/release_group/", {"release_group_mbids": ",".join(batch), "inc": "tag"}) or {}
+            for rg, info in (data.items() if isinstance(data, dict) else []):
+                if isinstance(info, dict):
+                    groups[rg] = info
+    finally:
+        store()                                         # 중간에 실패해도 그때까지 받은 것은 남긴다
     return saved

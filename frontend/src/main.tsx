@@ -4,12 +4,15 @@ import './index.css'
 import App from './App.tsx'
 import { FavoritesProvider } from './Favorites.tsx'
 import { SelectionProvider } from './Selection.tsx'
+import { TopsterProvider } from './Topster.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <FavoritesProvider>
       <SelectionProvider>
-        <App />
+        <TopsterProvider>
+          <App />
+        </TopsterProvider>
       </SelectionProvider>
     </FavoritesProvider>
   </StrictMode>,

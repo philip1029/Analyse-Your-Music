@@ -15,6 +15,7 @@ import { RecommendCard } from "./RecommendCard";
 import { ExportPanel } from "./ExportPanel";
 import { TagDistributionCard } from "./TagCompare";
 import { RaceTab } from "./Race";
+import { TopsterTab } from "./Topster";
 import { DiscoveryList } from "./DiscoveryList";
 import { CAT, type Cat } from "./theme";
 import { ALL_TIME, PeriodBar } from "./PeriodBar";
@@ -135,7 +136,7 @@ type Diversity = {
   album: DiversityMetric;
 };
 
-type TabId = "overview" | "listening" | "music" | "discovery" | "taste" | "race" | "data";
+type TabId = "overview" | "listening" | "music" | "discovery" | "taste" | "race" | "topster" | "data";
 
 // 한 페이지의 구역들. 위쪽 이동 버튼과 구역 제목이 이 목록을 함께 쓴다.
 const TABS: { id: TabId; label: string; icon: string; num: string }[] = [
@@ -145,7 +146,8 @@ const TABS: { id: TabId; label: string; icon: string; num: string }[] = [
   { id: "discovery", label: "발견", icon: "🔭", num: "04" },
   { id: "taste", label: "취향", icon: "🎨", num: "05" },
   { id: "race", label: "레이스", icon: "🏁", num: "06" },
-  { id: "data", label: "데이터", icon: "🗂", num: "07" },
+  { id: "topster", label: "탑스터", icon: "🖼", num: "07" },
+  { id: "data", label: "데이터", icon: "🗂", num: "08" },
 ];
 
 // 차트 공용 모양 (recharts 기본색 대신 앱 색을 쓴다)
@@ -739,6 +741,7 @@ function App() {
   const discoveryReached = reached.has("discovery");
   const tasteReached = reached.has("taste");
   const raceReached = reached.has("race");
+  const topsterReached = reached.has("topster");
   const dataReached = reached.has("data");
 
   const [dateRange, setDateRange] = useState<DateRange>(ALL_TIME);
@@ -1686,7 +1689,13 @@ function App() {
         {raceReached && <RaceTab query={buildQuery} />}
       </section>
 
-      {/* ───────── 07 데이터 ───────── 관리·설정·검증 */}
+      {/* ───────── 07 탑스터 ───────── 앨범 커버 격자 이미지 */}
+      <section id="topster" className="aym-sec" style={topsterReached ? undefined : { minHeight: 500 }}>
+        <Eyebrow id="topster" />
+        {topsterReached && <TopsterTab range={dateRange} />}
+      </section>
+
+      {/* ───────── 08 데이터 ───────── 관리·설정·검증 */}
       <section id="data" className="aym-sec" style={dataReached ? undefined : { minHeight: 500 }}>
         <Eyebrow id="data" />
         {dataReached && (

@@ -1,0 +1,8 @@
+# 앨범 MusicBrainz 직접 지정: 아티스트 :: 앨범 -> release-group ID (한 줄에 하나)
+# 이름 검색으로는 엉뚱한 앨범이 잡힐 때(제목이 같은 앨범이 여러 개일 때 등) 맞는 앨범을 직접 고릅니다.
+# 여기 적은 앨범은 이름 검색을 건너뛰고 이 ID 로 커버(Cover Art Archive)와 발매 연도를 정합니다. 앨범 상세의 "고급"에서 적으면 이 파일에 저장됩니다.
+# ID 는 MusicBrainz 앨범(release group) 주소 끝의 36자리입니다: https://musicbrainz.org/release-group/<ID>
+# 아티스트 자리에 *를 쓰면 앨범 이름만으로 맞춥니다. 대소문자·띄어쓰기·기호는 무시하고 비교합니다. #으로 시작하는 줄은 설명입니다.
+#
+# 예시 (앞의 #을 지우면 적용):
+# The Beatles :: The Beatles -> 055be730-dcad-31bf-b550-45ba9c202aa3

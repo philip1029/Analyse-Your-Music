@@ -47,7 +47,7 @@ from app.analysis.taste import (
 )
 from app.analysis.diversity import compute_diversity
 from app.version_check import check_for_update, apply_update
-from app import apple_files, album_years, album_registry, artist_cover, env_config
+from app import apple_files, album_years, album_mbid, album_registry, artist_cover, env_config
 from app.musicbrainz import MusicBrainz
 from app.refresh_progress import META_STEPS, RefreshProgress
 from app.analysis.decades import build_decades, list_albums
@@ -55,6 +55,7 @@ from app.analysis.race import build_race
 from app.analysis.recommend import build_recommendations
 from app.analysis import selection
 from app.analysis import favorites
+from app.analysis import topster, topster_store
 from app.analysis.fun_facts import build_facts
 from app.env_config import get_config_status, lastfm_username, listenbrainz_configured, save_config, validate_listenbrainz_token
 from app.data_file import DataFileError, find_scrobble_csv
@@ -344,6 +345,41 @@ def album_years_override(body: AlbumYearBody):
         return {"error": str(e)}
     entry = _year_lookup.get(body.artist, body.album)
     return {"ok": True, "year": entry.get("year") if entry else None, "src": entry.get("src") if entry else None}
+
+
+@app.get("/api/album-mbid")
+def album_mbid_get(artist: str = "", album: str = ""):
+    """이 앨범에 직접 지정해 둔 MusicBrainz 앨범(release group) ID. 없으면 mbid 가 None. 네트워크를 쓰지 않는다."""
+    return {"mbid": album_mbid.get(artist, album)}
+
+
+class AlbumMbidBody(BaseModel):
+    artist: str = ""
+    album: str
+    mbid: str | None = None      # MusicBrainz 앨범 주소 또는 ID. None: 직접 지정을 지운다
+
+
+@app.post("/api/album-mbid")
+def album_mbid_set(body: AlbumMbidBody):
+    """
+    앨범의 MusicBrainz 앨범(release group)을 직접 지정한다 (data/rules/album_mbid.txt). 이름 검색 대신 이 ID 로 커버·발매 연도를 정한다.
+    ID 를 MusicBrainz 에서 한 번 확인(조회 1~2건)하고, 없는 ID 거나 일시적 오류면 아무것도 저장하지 않는다. mbid 가 없으면 지정을 지운다.
+    """
+    from app.lastfm.album_art import _cache_path as art_cache_path
+    from app.musicbrainz import MusicBrainz
+
+    artist, album = body.artist.strip(), body.album.strip()
+    lock = DATA_DIR / album_years.LOCK_NAME
+    if not album_years.acquire_lock(lock):          # 발매연도를 채우는 중이면 같은 캐시 파일을 동시에 쓰지 않게 잠깐 기다려 달라고 한다
+        return {"error": "발매 연도를 채우는 중이에요. 끝난 뒤에 다시 해 주세요."}
+    try:
+        result = album_mbid.apply(artist, album, body.mbid, MusicBrainz(), DATA_DIR / album_years.CACHE_NAME, art_cache_path(artist, album))
+    except ValueError as e:
+        return {"error": str(e)}
+    finally:
+        album_years.release_lock(lock)
+    entry = _year_lookup.get(artist, album)
+    return {"ok": True, **result, "year": entry.get("year") if entry else None, "year_src": entry.get("src") if entry else None}
 
 
 ALBUM_YEAR_FILL_LIMIT = 25   # 한 번에 발매연도를 조회할 최대 앨범 수 (MusicBrainz 는 초당 1회라 앨범당 1~2초)
@@ -1469,6 +1505,75 @@ def favorites_set(body: FavoriteBody):
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True, "changed": changed, "items": favorites.list_favorites(FAVORITES_PATH, df)}
+
+
+TOPSTER_PATH = DATA_DIR / topster_store.FILE_NAME
+
+
+@app.get("/api/topster/presets")
+def topster_presets(start: str | None = None, end: str | None = None):
+    """탑스터 프리셋 목록과 연대·장르 선택지(재생 많은 순), 연도·장르를 아는 재생 비율."""
+    df = get_filtered_df(start, end)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    return topster.presets_info(df)
+
+
+@app.get("/api/topster/candidates")
+def topster_candidates(preset: str = "top", start: str | None = None, end: str | None = None, genre: str = "", decade: int | None = None,
+                       artist: str = "", limit: int = topster.DEFAULT_COLS * topster.DEFAULT_ROWS, min_plays: int = topster.MIN_PLAYS,
+                       metric: str = "plays"):
+    """프리셋이 고른 탑스터 후보 앨범 (재생 수 → 처음 들은 날 → 이름 순; metric=time 이면 청취 시간이 먼저). 후보가 모자라면 모자란 채로 돌려준다."""
+    df = get_filtered_df(start, end)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    try:
+        return topster.candidates(df, preset, {"genre": genre, "decade": decade, "artist": artist}, limit, min_plays, metric=metric)
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+class TopsterResolveBody(BaseModel):
+    slots: list[dict | None]
+
+
+@app.post("/api/topster/resolve")
+def topster_resolve(body: TopsterResolveBody):
+    """저장한 칸들을 지금 기록 기준의 앨범으로 다시 찾는다 (이름 병합 뒤에도 이어진다). 못 찾으면 found=false."""
+    df = get_filtered_df(None, None)
+    if df is None:
+        return {"error": "data 폴더에 csv 파일이 없습니다."}
+    try:
+        rename_rules = title_merge.load_rules(TITLE_MERGE_FILE)
+    except OSError:
+        rename_rules = []
+    return {"slots": topster.resolve_slots(df, body.slots[: topster.MAX_COLS * topster.MAX_ROWS], rename_rules)}
+
+
+@app.get("/api/topster/saved")
+def topster_saved_list():
+    """저장한 탑스터 목록 (data/topsters.json)."""
+    return {"items": topster_store.load(TOPSTER_PATH)}
+
+
+class TopsterSaveBody(BaseModel):
+    item: dict
+
+
+@app.post("/api/topster/saved")
+def topster_saved_set(body: TopsterSaveBody):
+    """탑스터를 저장한다 (id 가 있으면 덮어쓰기, 없으면 새로 만들기. 복제는 id 없이 보낸다)."""
+    try:
+        item = topster_store.upsert(TOPSTER_PATH, body.item)
+    except ValueError as e:
+        return {"error": str(e)}
+    return {"ok": True, "item": item, "items": topster_store.load(TOPSTER_PATH)}
+
+
+@app.delete("/api/topster/saved")
+def topster_saved_delete(id: str):
+    """저장한 탑스터를 지운다 (화면이 확인 창을 거친다)."""
+    return {"ok": True, "removed": topster_store.delete(TOPSTER_PATH, id), "items": topster_store.load(TOPSTER_PATH)}
 
 
 class SelectionItem(BaseModel):

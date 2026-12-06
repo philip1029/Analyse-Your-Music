@@ -172,6 +172,29 @@ class MusicBrainz:
                 return "error", None
         return "ok", None
 
+    def release_group_info(self, mbid):
+        """(상태, {"title", "artist", "type", "year"} 또는 None). 이름 검색 없이 release-group ID 로 직접 조회한다 (앨범 직접 지정이 쓴다).
+        상태: ok / notfound(그런 ID 없음) / error(일시적). year 는 최초 발매일의 연도(모르면 None)."""
+        st, data = self.get(f"release-group/{mbid}", {"inc": "artist-credits"})
+        if st != "ok":
+            return st, None
+        credits = data.get("artist-credit") or []
+        artist = "".join((c.get("name") or "") + (c.get("joinphrase") or "") for c in credits).strip()
+        year = (data.get("first-release-date") or "")[:4]
+        return "ok", {"title": data.get("title", ""), "artist": artist, "type": data.get("primary-type"),
+                      "year": int(year) if year.isdigit() else None}
+
+    def cover_url_for_id(self, mbid, size=500):
+        """(상태, Cover Art Archive 앞면 이미지 주소 또는 None) — release-group ID 로 바로 (cover_url 과 달리 이름 검색을 건너뛴다)."""
+        url = f"{CAA}release-group/{mbid}/front-{size}"
+        try:
+            r = self.session.head(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, allow_redirects=False)
+        except requests.RequestException:
+            return "error", None
+        if r.status_code in (200, 307, 302):
+            return "ok", url
+        return ("error", None) if r.status_code >= 500 else ("ok", None)
+
     # ------------------------------------------------------------------ 장르 태그
 
     def artist_tags(self, artist):

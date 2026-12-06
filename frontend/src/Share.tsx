@@ -70,7 +70,7 @@ const imageMemo = new Map<string, Promise<HTMLImageElement | null>>();
 // 서버가 준 커버 주소 → 실제로 받을 주소 (직접 올린 커버는 우리 서버 파일이라 바로, 외부 주소는 프록시로)
 export const imageSrc = (url: string) => (url.startsWith("/") ? `${BASE_URL}${url}` : `${BASE_URL}/api/image-proxy?url=${encodeURIComponent(url)}`);
 
-function loadImage(url: string | null): Promise<HTMLImageElement | null> {
+export function loadImage(url: string | null): Promise<HTMLImageElement | null> {
   if (!url) return Promise.resolve(null);
   let p = imageMemo.get(url);
   if (!p) {
@@ -665,7 +665,7 @@ const CARD_LABELS: [CardType, string][] = [["summary", "요약"], ["top", "Top �
 const pill = (active: boolean) => ({ padding: "0.35rem 0.9rem", fontWeight: active ? 700 : 400, border: active ? "2px solid #8884d8" : "1px solid #666" });
 
 let usernameMemo: Promise<string | null> | null = null;
-const fetchUsername = () => {
+export const fetchUsername = () => {
   if (!usernameMemo) {
     usernameMemo = fetch(`${BASE_URL}/api/me`)
       .then((r) => r.json())

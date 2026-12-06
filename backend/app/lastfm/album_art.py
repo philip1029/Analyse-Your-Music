@@ -76,6 +76,33 @@ def _from_cover_art_archive(artist: str, album: str, path: Path, mb=None) -> dic
     return {"url": url, "cached": False}
 
 
+def _pinned_cover(artist: str, album: str, path: Path, mb=None) -> dict | None:
+    """
+    사용자가 MusicBrainz 앨범(release group)을 직접 지정한 앨범(data/rules/album_mbid.txt)이면 이름 검색을 건너뛰고 그 ID 의 커버를 쓴다.
+    이미 이 ID 로 받아 둔 캐시가 있으면 그대로. 지정이 없거나 그 ID 에 커버가 없으면 None (원래 순서로 넘어간다). 일시적 오류면 캐시하지 않고 없음.
+    """
+    from app import album_mbid
+
+    mbid = album_mbid.get(artist, album)
+    if not mbid:
+        return None
+    src = f"{album_mbid.SRC}:{mbid}"
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if entry.get("src") == src and entry.get("url"):
+            return {"url": entry["url"], "cached": True}
+    except (OSError, ValueError):
+        pass
+    from app.musicbrainz import MusicBrainz
+    st, url = (mb or MusicBrainz()).cover_url_for_id(mbid)
+    if st == "error":
+        return {"url": None, "cached": False}
+    if not url:
+        return None
+    _save(path, artist, album, url, src)
+    return {"url": url, "cached": False}
+
+
 def get_album_art(artist: str, album: str, api_key: str | None = None, mb=None) -> dict:
     """
     앨범 커버 주소를 반환한다: {"url": str | None, "cached": bool}.
@@ -88,6 +115,9 @@ def get_album_art(artist: str, album: str, api_key: str | None = None, mb=None) 
         return {"url": None, "cached": False}
 
     path = _cache_path(artist, album)
+    pinned = _pinned_cover(artist, album, path, mb)
+    if pinned is not None:
+        return pinned
     if path.exists():
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))

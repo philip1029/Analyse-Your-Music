@@ -23,6 +23,7 @@ DATA_DIR = ROOT / "data"
 
 # 사용자 규칙 파일 (data/rules/ 로 옮기거나 기본값을 복사하는 대상)
 RULE_FILES = [
+    "album_mbid.txt",
     "album_years.txt",
     "artist_aliases.txt",
     "artist_keep_separate.txt",

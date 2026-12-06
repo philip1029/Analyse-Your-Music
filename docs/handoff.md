@@ -186,6 +186,19 @@
 - 테스트 `tests/test_ai_prompt.py`. `tests/golden/tz_seoul.json` 의 프롬프트 해시 11개를 다시 뽑았다 (이유는 `test_timezone_golden.py` 독스트링). 하니스는 `main._year_lookup` 도 빈 캐시로 바꾼다.
 - 기준값은 `ai_prompt.py` 위쪽 상수(`RECENT_WEEKS`, `TAG_RANK_TOP`, `TAG_RANK_MAX_MONTHS`, `KNOWN_ARTISTS_MAX`, `KNOWN_ARTISTS_MIN_PLAYS`, `RELEASE_GAPS`).
 
+### 작업 19. 탑스터 (앨범 커버 격자 이미지) — ✅ 구현 끝 (2026-12-06, 커밋 전)
+- 계획·결정·확인 결과는 `docs/topster-plan.md` (안 1 미리보기+설정 패널, 별도 8번째 탭, 개인 최애 프리셋 없음, 장르는 앨범 태그, 14·15절에 단계 C·추가 요청). 단계 A·B·C·D 모두 끝.
+- 백엔드: `analysis/topster.py`(프리셋 top·genre·decade·artist, 정렬 = 재생 수 → 처음 들은 날 → 정규화 이름, `metric=time` 이면 청취 시간이 먼저), `topster_store.py`(`data/topsters.json`; 칸 간격은 숫자 %, 글자 크기 %), 엔드포인트 `GET /api/topster/presets|candidates|saved`, `POST /api/topster/resolve|saved`, `DELETE /api/topster/saved`.
+- 프런트: `topsterCanvas.ts`(순수 그리기, 이름 열은 자르지 않음), `Topster.tsx`, 8번째 탭, 앨범 상세 "＋ 탑스터에 추가".
+- 새 외부 호출(승인됨): ListenBrainz `metadata/release_group/?inc=tag` → `backend/cache/album_tags.json` (`listenbrainz_meta.fill_album_tags`). 사용자가 `fill_from_listenbrainz.py --full` 을 돌려 1,194장을 채웠다.
+- **남은 확인 (사용자 손으로)**: 실제 iPhone Safari(큰 이미지 자동 축소), "복사" 버튼, "커버 지정" 창, "직접" 날짜 기간, 끌어서 놓기. 10×10 첫 로딩은 커버를 외부에서 받아 1분쯤 걸린다 (이미지 프록시는 서버 디스크 캐시가 없고 브라우저 캐시만 쓴다 — 필요하면 프록시에 디스크 캐시를 두는 것이 후속 작업 후보).
+- 제안만 하고 만들지 않음: 리플레이·연말 요약의 "올해의 앨범 탑스터 만들기" 진입점, 랭킹 행·검색 결과에서의 "탑스터에 추가"(지금은 앨범 상세와 탑스터 탭 안의 검색만).
+
+### 작업 20. MusicBrainz 앨범 직접 지정 (커버·연도가 엉뚱한 앨범으로 잡힐 때) — ✅ 구현 끝 (2026-12-06, 커밋 전)
+- 원인과 설계는 `docs/topster-plan.md` 15절. 앨범 상세 "고급"에 주소·ID 를 적으면 `data/rules/album_mbid.txt` 에 저장하고 커버(CAA)와 발매 연도를 그 ID 로 정한다. `backend/app/album_mbid.py`, `GET/POST /api/album-mbid`, `config/defaults/album_mbid.txt`(형식 설명만), `rules.RULE_FILES` 에 등록.
+- 남은 것(제안): 비슷한 모호함이 있는 앨범은 연도 캐시의 `ambiguous` 가 30개(셀프 타이틀·리이슈 많은 앨범) — 앨범 연도 화면에서 이 목록을 모아 보여 주고 거기서 바로 ID 를 지정하게 하면 편하다. 앨범 태그(장르)도 지정한 ID 로 받는 것은 하지 않았다.
+- 별개: 기록의 "The Beatles (White Album) (Super Deluxe Edition)"(6회)은 "The Beatles"(227회)에 병합돼 있지 않다 — "앨범 이름 맞추기"로 사용자가 고를 일.
+
 ### 작업 14. ZIP 으로 받은 사용자의 업데이트 (제안 — 사용자 확인 대기)
 - 사용자 요청: "zip 으로 다운 받는 사람도 고려하고 싶다". 지금 업데이트 버튼은 `git pull origin main` 이라 git 저장소가 아니면 동작하지 않는다.
 - 제안: git 저장소면 지금처럼 `git pull`, 저장소가 아니면 버튼 대신 "새 버전이 있어요, 여기서 받으세요" 링크(릴리스 페이지)만 보여 준다. 새 버전 확인은 이미 `VERSION` 으로 하고 있어 그대로 쓴다. 사용자 데이터(`data/`, `.env`)는 ZIP 을 새로 풀어도 남도록 폴더를 지우지 말고 덮어쓰라고 안내한다. (작업 5 로 규칙 파일이 `data/rules/` 에 모여 있어 도움이 된다.)
